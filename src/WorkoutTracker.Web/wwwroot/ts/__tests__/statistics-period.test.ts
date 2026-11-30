@@ -57,6 +57,18 @@ describe("createReportingPeriod", () => {
     ).toBe(169 * 60 * 60 * 1000);
   });
 
+  it("constructs both weekly boundaries independently when local midnight is skipped", () => {
+    process.env.TZ = "America/Santiago";
+    const period = createReportingPeriod("week", new Date(2026, 8, 6, 12));
+
+    expect(period.localStart.getDate()).toBe(31);
+    expect(period.localStart.getHours()).toBe(0);
+    expect(period.localEndExclusive.getDate()).toBe(7);
+    expect(period.localEndExclusive.getHours()).toBe(0);
+    expect(period.startUtc).toBe(new Date(2026, 7, 31).toISOString());
+    expect(period.endUtc).toBe(new Date(2026, 8, 7).toISOString());
+  });
+
   it("formats an inclusive local date range", () => {
     const period = createReportingPeriod("week", new Date(2026, 0, 1));
 

@@ -223,6 +223,46 @@ public class WorkoutHistoryTests
     }
 
     [Fact]
+    public async Task StatisticsDashboard_AveragesHistoryAcrossEmptyMonths()
+    {
+        var page = await CreatePageAsync();
+        try
+        {
+            var firstCompletedAt = await page.EvaluateAsync<string>(
+                "() => new Date(new Date().getFullYear(), new Date().getMonth() - 2, 15, 12).toISOString()");
+            await page.RouteAsync("**/api/statistics/workouts**", async route =>
+            {
+                await route.FulfillAsync(new RouteFulfillOptions
+                {
+                    Status = 200,
+                    ContentType = "application/json",
+                    Body = JsonSerializer.Serialize(new
+                    {
+                        workoutCount = 0,
+                        exerciseActivity = Array.Empty<object>(),
+                        history = new { workoutCount = 5, firstCompletedAt },
+                        effort = new { contributingCount = 0, observations = Array.Empty<object>() },
+                    }),
+                });
+            });
+
+            await page.Locator(".sidebar__link[data-page='statistics']").ClickAsync();
+            await page.WaitForSelectorAsync(".statistics-page");
+            await page.Locator("#statistics-kind-month").ClickAsync();
+
+            await Expect(page.Locator("#statistics-workout-count")).ToHaveTextAsync("0");
+            await Expect(page.Locator("#statistics-empty-message")).ToBeVisibleAsync();
+            await Expect(page.Locator("#statistics-average-value")).ToHaveTextAsync("1.7");
+            await Expect(page.Locator("#statistics-average-note")).ToContainTextAsync(
+                "including months with no workouts");
+        }
+        finally
+        {
+            await page.CloseAsync();
+        }
+    }
+
+    [Fact]
     public async Task StatisticsDashboard_RetriesAfterFailureAndFitsNarrowViewports()
     {
         var page = await CreatePageAsync();

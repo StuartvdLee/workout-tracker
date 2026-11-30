@@ -16,14 +16,18 @@ export function createReportingPeriod(
   let localEndExclusive: Date;
 
   if (kind === "week") {
+    const weekdayOffset = (referenceDate.getDay() + 6) % 7;
+    const mondayDate = referenceDate.getDate() - weekdayOffset;
     localStart = new Date(
       referenceDate.getFullYear(),
       referenceDate.getMonth(),
-      referenceDate.getDate(),
+      mondayDate,
     );
-    localStart.setDate(localStart.getDate() - ((localStart.getDay() + 6) % 7));
-    localEndExclusive = new Date(localStart);
-    localEndExclusive.setDate(localEndExclusive.getDate() + 7);
+    localEndExclusive = new Date(
+      referenceDate.getFullYear(),
+      referenceDate.getMonth(),
+      mondayDate + 7,
+    );
   } else if (kind === "month") {
     localStart = new Date(
       referenceDate.getFullYear(),
