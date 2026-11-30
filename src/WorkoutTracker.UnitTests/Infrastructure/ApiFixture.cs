@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using WorkoutTracker.Api;
 using WorkoutTracker.Infrastructure.Data;
 using Xunit;
 
@@ -112,6 +113,7 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>();
         await db.Database.MigrateAsync();
+        await WorkoutRecordFactBackfiller.EnsureCompleteAsync(db);
     }
 
     public new async ValueTask DisposeAsync()
@@ -127,6 +129,10 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>();
         // Delete in FK-safe order
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.workout_total_record_heads");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.exercise_record_heads");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.workout_total_record_projections");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.exercise_record_projections");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.workout_completion_rejections");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.workout_completion_receipts");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.logged_exercises");

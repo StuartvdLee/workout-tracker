@@ -191,7 +191,7 @@ export async function render(container: HTMLElement): Promise<void> {
         if (response.ok && typeof data.workoutSessionId === "string" && data.workoutSessionId) {
           try {
             removeDraft();
-            navigate(`/history/session?id=${encodeURIComponent(data.workoutSessionId)}`);
+            navigate(`/history/session?id=${encodeURIComponent(data.workoutSessionId)}&completed=1`);
           } catch {
             setDraftStatus(status, "Workout completed, but its saved draft could not be removed. Retry cleanup.");
           }
@@ -1237,7 +1237,7 @@ async function handleSave(overallEffort: number | null): Promise<void> {
         showPendingCompletion("Workout completed, but its saved draft could not be removed. Retry cleanup.");
         return;
       }
-      navigate(`/history/session?id=${encodeURIComponent(session.workoutSessionId)}`);
+      navigate(`/history/session?id=${encodeURIComponent(session.workoutSessionId)}&completed=1`);
     } else {
       const data = await response.json();
       if (generation !== renderGeneration) return;

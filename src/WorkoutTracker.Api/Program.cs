@@ -4,6 +4,7 @@ using System.Text;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using WorkoutTracker.Api;
 using WorkoutTracker.Infrastructure.Data;
 using WorkoutTracker.Infrastructure.Data.Models;
 
@@ -24,6 +25,13 @@ if (app.Environment.IsDevelopment())
     await using var scope = app.Services.CreateAsyncScope();
     var dbContext = scope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>();
     await dbContext.Database.MigrateAsync();
+}
+
+if (!app.Environment.IsEnvironment("Test"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var dbContext = scope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>();
+    await WorkoutRecordFactBackfiller.EnsureCompleteAsync(dbContext);
 }
 
 app.MapDefaultEndpoints();
@@ -853,6 +861,10 @@ app.MapPost("/api/workouts/{workoutId:guid}/sessions", async (Guid workoutId, Ht
     }
 
     db.WorkoutSessions.Add(session);
+    await WorkoutRecordFactManager.AcquireSessionLocksAsync(db, session);
+    db.Entry(session).Property<DateTime>("CompletedAt").CurrentValue =
+        await db.Database.SqlQuery<DateTime>($"SELECT clock_timestamp() AS \"Value\"").SingleAsync();
+    await WorkoutRecordFactManager.BuildSessionFactsAsync(db, session);
     if (fingerprint is not null)
         db.WorkoutCompletionReceipts.Add(new WorkoutCompletionReceipt
         {
@@ -892,15 +904,15 @@ app.MapPost("/api/workouts/{workoutId:guid}/sessions", async (Guid workoutId, Ht
     }, statusCode: 201);
     }
 
-    if (fingerprint is null)
-        return await CreateSessionAsync();
-
     return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
     {
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync();
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({body!.CompletionOperationId!.Value.ToString()}, 0))");
+        if (fingerprint is not null)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({body!.CompletionOperationId!.Value.ToString()}, 0))");
+        }
         var result = await CreateSessionAsync();
         await transaction.CommitAsync();
         return result;
@@ -1140,6 +1152,8 @@ app.MapPut("/api/sessions/{sessionId:guid}", async (Guid sessionId, HttpContext 
         return Results.Json(new { error = "One or more logged exercises are not part of this session." }, statusCode: 400);
     }
 
+    await using var transaction = await db.Database.BeginTransactionAsync();
+    await WorkoutRecordFactManager.AcquireSessionLocksAsync(db, session);
     session.OverallEffort = body.OverallEffort;
     if (setsSpecified)
     {
@@ -1152,7 +1166,11 @@ app.MapPut("/api/sessions/{sessionId:guid}", async (Guid sessionId, HttpContext 
         loggedExercise.Effort = item.Effort;
     }
 
+    var affectedFacts = await WorkoutRecordFactManager.RefreshSessionContributionsAsync(db, session);
     await db.SaveChangesAsync();
+    await WorkoutRecordFactManager.RebuildHeadsAsync(db, affectedFacts.ExerciseIds, [affectedFacts.PlannedWorkoutId]);
+    await db.SaveChangesAsync();
+    await transaction.CommitAsync();
 
     return await SessionDetailResponseBuilder.BuildAsync(sessionId, db);
 });
@@ -1160,6 +1178,7 @@ app.MapPut("/api/sessions/{sessionId:guid}", async (Guid sessionId, HttpContext 
 app.MapDelete("/api/sessions/{sessionId:guid}", async (Guid sessionId, WorkoutTrackerDbContext db) =>
 {
     var session = await db.WorkoutSessions
+        .Include(ws => ws.LoggedExercises)
         .FirstOrDefaultAsync(ws => ws.WorkoutSessionId == sessionId);
 
     if (session is null)
@@ -1167,8 +1186,14 @@ app.MapDelete("/api/sessions/{sessionId:guid}", async (Guid sessionId, WorkoutTr
         return Results.Json(new { error = "Session not found." }, statusCode: 404);
     }
 
+    await using var transaction = await db.Database.BeginTransactionAsync();
+    await WorkoutRecordFactManager.AcquireSessionLocksAsync(db, session);
+    var affectedFacts = await WorkoutRecordFactManager.RemoveSessionContributionsAsync(db, session);
     db.WorkoutSessions.Remove(session);
     await db.SaveChangesAsync();
+    await WorkoutRecordFactManager.RebuildHeadsAsync(db, affectedFacts.ExerciseIds, [affectedFacts.PlannedWorkoutId]);
+    await db.SaveChangesAsync();
+    await transaction.CommitAsync();
 
     return Results.NoContent();
 });
@@ -1330,6 +1355,36 @@ internal static class SessionDetailResponseBuilder
             return Results.Json(new { error = "Session not found." }, statusCode: 404);
         }
 
+        var summary = WorkoutSummaryCalculator.Calculate(
+            session.Sets,
+            session.Exercises.Select(exercise =>
+                new WorkoutSummaryInputExercise(exercise.ExerciseId, exercise.LoggedWeight)));
+        var recordProjections = await db.ExerciseRecordProjections
+            .AsNoTracking()
+            .Where(projection => projection.WorkoutSessionId == sessionId)
+            .Select(projection => new
+            {
+                ExerciseId = (Guid?)projection.ExerciseId,
+                projection.RecordStatus,
+                Weight = projection.RecordWeight,
+                IsWorkoutTotal = false,
+            })
+            .Concat(db.WorkoutTotalRecordProjections
+                .AsNoTracking()
+                .Where(projection => projection.WorkoutSessionId == sessionId)
+                .Select(projection => new
+                {
+                    ExerciseId = (Guid?)null,
+                    projection.RecordStatus,
+                    Weight = projection.RecordTotalWeight,
+                    IsWorkoutTotal = true,
+                }))
+            .ToListAsync();
+        var exerciseRecordProjections = recordProjections
+            .Where(projection => !projection.IsWorkoutTotal && projection.ExerciseId is not null)
+            .ToDictionary(projection => projection.ExerciseId!.Value);
+        var workoutTotalProjection = recordProjections.SingleOrDefault(projection => projection.IsWorkoutTotal);
+
         var sessionExerciseIds = session.Exercises.Select(e => e.ExerciseId).ToHashSet();
         var priorSessions = session.PlannedWorkoutId is null
             ? new List<HistoricalSessionData>()
@@ -1385,8 +1440,22 @@ internal static class SessionDetailResponseBuilder
                     PreviousWeight = prior?.LoggedWeight,
                     PreviousEffort = prior?.Effort,
                     PreviousSets = prior?.Sets,
+                    ExerciseRecord = exerciseRecordProjections.TryGetValue(le.ExerciseId, out var projection)
+                        ? new { Status = projection.RecordStatus, Weight = projection.Weight }
+                        : new { Status = "unavailable", Weight = (decimal?)null },
                 };
             }).ToList(),
+            Summary = new
+            {
+                summary.ExerciseCount,
+                summary.CompletedSets,
+                summary.TotalReps,
+                summary.TotalWeightMoved,
+                summary.WeightStatus,
+                WorkoutTotalRecord = workoutTotalProjection is null
+                    ? new { Status = "unavailable", Weight = (decimal?)null }
+                    : new { Status = workoutTotalProjection.RecordStatus, Weight = workoutTotalProjection.Weight },
+            },
         });
     }
 }
