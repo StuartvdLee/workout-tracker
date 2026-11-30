@@ -1,3 +1,4 @@
+using System.Globalization;
 using WorkoutTracker.Api;
 using Xunit;
 
@@ -83,6 +84,66 @@ public class WorkoutSummaryCalculatorTests
         Assert.Equal(0, result.ExerciseCount);
         Assert.Equal(0, result.CompletedSets);
         Assert.Equal(0, result.TotalReps);
+        Assert.Null(result.TotalWeightMoved);
+        Assert.Equal("unavailable", result.WeightStatus);
+    }
+
+    [Fact]
+    public void TryParseWeight_EnforcesNumeric28Scale8RangeAndPrecision()
+    {
+        Assert.True(WorkoutSummaryCalculator.TryParseWeight(
+            "99999999999999999999.99999999",
+            out var maximum));
+        Assert.Equal(WorkoutSummaryCalculator.MaximumSupportedWeight, maximum);
+        Assert.True(WorkoutSummaryCalculator.TryParseWeight("0.00000001", out var precisionBoundary));
+        Assert.Equal(0.00000001m, precisionBoundary);
+        Assert.True(WorkoutSummaryCalculator.TryParseWeight("80 KG", out var valueWithUnit));
+        Assert.Equal(80m, valueWithUnit);
+        Assert.False(WorkoutSummaryCalculator.TryParseWeight("0.000000009", out _));
+        Assert.False(WorkoutSummaryCalculator.TryParseWeight("1.000000004", out _));
+        Assert.False(WorkoutSummaryCalculator.TryParseWeight("100000000000000000000", out _));
+        Assert.False(WorkoutSummaryCalculator.TryParseWeight(
+            decimal.MaxValue.ToString(CultureInfo.InvariantCulture),
+            out _));
+        Assert.True(WorkoutSummaryCalculator.HasNumericWeightSyntax("1e1000"));
+        Assert.False(WorkoutSummaryCalculator.HasNumericWeightSyntax("not-a-weight"));
+    }
+
+    [Fact]
+    public void Calculate_UnrepresentableWeightsAndDerivedTotalsAreUnavailable()
+    {
+        var oversizedWeight = WorkoutSummaryCalculator.Calculate(3,
+        [
+            new WorkoutSummaryInputExercise(Guid.NewGuid(), "100000000000000000000"),
+        ]);
+        var decimalMaximum = WorkoutSummaryCalculator.Calculate(3,
+        [
+            new WorkoutSummaryInputExercise(Guid.NewGuid(), decimal.MaxValue.ToString(CultureInfo.InvariantCulture)),
+        ]);
+        var oversizedTotal = WorkoutSummaryCalculator.Calculate(3,
+        [
+            new WorkoutSummaryInputExercise(
+                Guid.NewGuid(),
+                WorkoutSummaryCalculator.MaximumSupportedWeight.ToString(CultureInfo.InvariantCulture)),
+        ]);
+
+        Assert.Null(oversizedWeight.TotalWeightMoved);
+        Assert.Equal("unavailable", oversizedWeight.WeightStatus);
+        Assert.Null(decimalMaximum.TotalWeightMoved);
+        Assert.Equal("unavailable", decimalMaximum.WeightStatus);
+        Assert.Null(oversizedTotal.TotalWeightMoved);
+        Assert.Equal("unavailable", oversizedTotal.WeightStatus);
+    }
+
+    [Fact]
+    public void Calculate_CombinedTotalOutsidePersistedRangeIsUnavailable()
+    {
+        var result = WorkoutSummaryCalculator.Calculate(3,
+        [
+            new WorkoutSummaryInputExercise(Guid.NewGuid(), "2000000000000000000"),
+            new WorkoutSummaryInputExercise(Guid.NewGuid(), "2000000000000000000"),
+        ]);
+
         Assert.Null(result.TotalWeightMoved);
         Assert.Equal("unavailable", result.WeightStatus);
     }

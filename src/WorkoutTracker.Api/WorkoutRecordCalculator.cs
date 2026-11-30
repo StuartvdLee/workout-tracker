@@ -25,7 +25,13 @@ internal static class WorkoutRecordCalculator
         decimal? priorMaximum,
         int priorMalformedCount)
     {
-        if (currentMaximum is null || hasMalformedWeight || priorMalformedCount > 0)
+        if (currentMaximum is null ||
+            !WorkoutSummaryCalculator.IsSupportedWeight(currentMaximum.Value))
+        {
+            return new WorkoutRecordResult("unavailable", null);
+        }
+
+        if (hasMalformedWeight || priorMalformedCount > 0)
         {
             return new WorkoutRecordResult("unavailable", currentMaximum);
         }
@@ -43,7 +49,13 @@ internal static class WorkoutRecordCalculator
         decimal? priorMaximum,
         int priorIncompleteCount)
     {
-        if (!currentComplete || currentTotal is null || priorIncompleteCount > 0)
+        if (currentTotal is null ||
+            !WorkoutSummaryCalculator.IsSupportedWeight(currentTotal.Value))
+        {
+            return new WorkoutRecordResult("unavailable", null);
+        }
+
+        if (!currentComplete || priorIncompleteCount > 0)
         {
             return new WorkoutRecordResult("unavailable", currentTotal);
         }

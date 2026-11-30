@@ -217,6 +217,7 @@ public class WorkoutTrackerDbContext(DbContextOptions<WorkoutTrackerDbContext> o
                 .OnDelete(DeleteBehavior.SetNull);
 
             entity.Property<DateTime>("CompletedAt").HasDefaultValueSql("now()");
+            entity.HasIndex("CompletedAt", nameof(WorkoutSession.WorkoutSessionId));
 
             entity.ToTable(t =>
             {

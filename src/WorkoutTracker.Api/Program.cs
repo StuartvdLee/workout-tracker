@@ -347,18 +347,85 @@ app.MapPut("/api/exercises/{exerciseId:guid}", async (Guid exerciseId, HttpConte
 
 app.MapDelete("/api/exercises/{exerciseId:guid}", async (Guid exerciseId, WorkoutTrackerDbContext db) =>
 {
-    var exercise = await db.Exercises
-        .FirstOrDefaultAsync(e => e.ExerciseId == exerciseId);
-
-    if (exercise is null)
+    return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
     {
-        return Results.Json(new { error = "Exercise not found." }, statusCode: 404);
-    }
+        db.ChangeTracker.Clear();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        if (!await db.Exercises.AnyAsync(exercise => exercise.ExerciseId == exerciseId))
+        {
+            return Results.Json(new { error = "Exercise not found." }, statusCode: 404);
+        }
 
-    db.Exercises.Remove(exercise);
-    await db.SaveChangesAsync();
+        await WorkoutRecordFactManager.AcquireLocksAsync(db, [$"exercise:{exerciseId:N}"]);
 
-    return Results.NoContent();
+        db.ChangeTracker.Clear();
+        var exercise = await db.Exercises.FirstOrDefaultAsync(candidate => candidate.ExerciseId == exerciseId);
+        if (exercise is null)
+        {
+            return Results.Json(new { error = "Exercise not found." }, statusCode: 404);
+        }
+
+        var sessionsBeforeDelete = await db.WorkoutSessions
+            .Include(session => session.LoggedExercises)
+            .Where(session => session.LoggedExercises.Any(loggedExercise => loggedExercise.ExerciseId == exerciseId))
+            .ToListAsync();
+        var sessionIds = sessionsBeforeDelete.Select(session => session.WorkoutSessionId)
+            .Concat(await db.ExerciseRecordProjections
+                .Where(projection => projection.ExerciseId == exerciseId)
+                .Select(projection => projection.WorkoutSessionId)
+                .ToListAsync())
+            .Distinct()
+            .ToArray();
+        var workoutIds = sessionsBeforeDelete
+            .Where(session => session.PlannedWorkoutId is not null)
+            .Select(session => session.PlannedWorkoutId!.Value)
+            .Concat(await db.WorkoutTotalRecordProjections
+                .Where(projection => sessionIds.Contains(projection.WorkoutSessionId) &&
+                                     projection.PlannedWorkoutId != null)
+                .Select(projection => projection.PlannedWorkoutId!.Value)
+                .ToListAsync())
+            .Distinct()
+            .ToArray();
+        await WorkoutRecordFactManager.AcquireLocksAsync(
+            db,
+            workoutIds.Select(workoutId => $"workout:{workoutId:N}"));
+
+        db.ChangeTracker.Clear();
+        exercise = await db.Exercises.FirstOrDefaultAsync(candidate => candidate.ExerciseId == exerciseId);
+        if (exercise is null)
+        {
+            return Results.Json(new { error = "Exercise not found." }, statusCode: 404);
+        }
+
+        var sessions = await db.WorkoutSessions
+            .Include(session => session.LoggedExercises)
+            .Where(session => sessionIds.Contains(session.WorkoutSessionId) &&
+                              session.LoggedExercises.Any(loggedExercise => loggedExercise.ExerciseId == exerciseId))
+            .ToListAsync();
+        var affectedWorkoutIds = new HashSet<Guid?>(workoutIds.Select(id => (Guid?)id));
+        foreach (var session in sessions)
+        {
+            var deletedLoggedExercises = session.LoggedExercises
+                .Where(loggedExercise => loggedExercise.ExerciseId == exerciseId)
+                .ToArray();
+            foreach (var loggedExercise in deletedLoggedExercises)
+            {
+                session.LoggedExercises.Remove(loggedExercise);
+            }
+            db.LoggedExercises.RemoveRange(deletedLoggedExercises);
+
+            var affectedFacts = await WorkoutRecordFactManager.RefreshSessionContributionsAsync(db, session);
+            affectedWorkoutIds.Add(affectedFacts.PlannedWorkoutId);
+        }
+
+        db.Exercises.Remove(exercise);
+        await db.SaveChangesAsync();
+        await WorkoutRecordFactManager.RebuildHeadsAsync(db, [], affectedWorkoutIds);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return Results.NoContent();
+    });
 });
 
 app.MapGet("/api/workouts", async (WorkoutTrackerDbContext db) =>
@@ -814,6 +881,10 @@ app.MapPost("/api/workouts/{workoutId:guid}/sessions", async (Guid workoutId, Ht
             return await RejectAsync("Completion notes must not exceed 1,000 characters.");
         if (item.LoggedWeight is { Length: > 100 })
             return await RejectAsync("Logged weight must not exceed 100 characters.");
+        if (!string.IsNullOrWhiteSpace(item.LoggedWeight) &&
+            WorkoutSummaryCalculator.HasNumericWeightSyntax(item.LoggedWeight) &&
+            !WorkoutSummaryCalculator.TryParseWeight(item.LoggedWeight, out _))
+            return await RejectAsync("Logged weight is outside the supported numeric range or precision.");
 
         if (item.Effort is not null && (item.Effort < 1 || item.Effort > 10))
             return await RejectAsync("Effort must be between 1 and 10.");
@@ -1135,6 +1206,12 @@ app.MapPut("/api/sessions/{sessionId:guid}", async (Guid sessionId, HttpContext 
     {
         if (item.LoggedWeight is { Length: > 100 })
             return Results.Json(new { error = "Logged weight must not exceed 100 characters." }, statusCode: 400);
+        if (!string.IsNullOrWhiteSpace(item.LoggedWeight) &&
+            WorkoutSummaryCalculator.HasNumericWeightSyntax(item.LoggedWeight) &&
+            !WorkoutSummaryCalculator.TryParseWeight(item.LoggedWeight, out _))
+            return Results.Json(
+                new { error = "Logged weight is outside the supported numeric range or precision." },
+                statusCode: 400);
 
         if (item.Effort is not null && (item.Effort < 1 || item.Effort > 10))
             return Results.Json(new { error = "Effort must be between 1 and 10." }, statusCode: 400);
@@ -1146,56 +1223,100 @@ app.MapPut("/api/sessions/{sessionId:guid}", async (Guid sessionId, HttpContext 
         return Results.Json(new { error = "Each logged exercise may only be included once." }, statusCode: 400);
     }
 
-    var sessionLoggedExercises = session.LoggedExercises.ToDictionary(le => le.LoggedExerciseId);
-    if (requestedLoggedExerciseIds.Any(id => !sessionLoggedExercises.ContainsKey(id)))
+    IResult? updateFailure = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
     {
-        return Results.Json(new { error = "One or more logged exercises are not part of this session." }, statusCode: 400);
-    }
+        db.ChangeTracker.Clear();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var sessionToLock = await db.WorkoutSessions
+            .Include(ws => ws.LoggedExercises)
+            .FirstOrDefaultAsync(ws => ws.WorkoutSessionId == sessionId);
 
-    await using var transaction = await db.Database.BeginTransactionAsync();
-    await WorkoutRecordFactManager.AcquireSessionLocksAsync(db, session);
-    session.OverallEffort = body.OverallEffort;
-    if (setsSpecified)
-    {
-        session.Sets = body.Sets;
-    }
-    foreach (var item in loggedExercises)
-    {
-        var loggedExercise = sessionLoggedExercises[item.LoggedExerciseId];
-        loggedExercise.LoggedWeight = string.IsNullOrWhiteSpace(item.LoggedWeight) ? null : item.LoggedWeight;
-        loggedExercise.Effort = item.Effort;
-    }
+        if (sessionToLock is null)
+        {
+            return Results.Json(new { error = "Session not found." }, statusCode: 404);
+        }
 
-    var affectedFacts = await WorkoutRecordFactManager.RefreshSessionContributionsAsync(db, session);
-    await db.SaveChangesAsync();
-    await WorkoutRecordFactManager.RebuildHeadsAsync(db, affectedFacts.ExerciseIds, [affectedFacts.PlannedWorkoutId]);
-    await db.SaveChangesAsync();
-    await transaction.CommitAsync();
+        await WorkoutRecordFactManager.AcquireSessionLocksAsync(db, sessionToLock);
+
+        db.ChangeTracker.Clear();
+        var currentSession = await db.WorkoutSessions
+            .Include(ws => ws.LoggedExercises)
+            .FirstOrDefaultAsync(ws => ws.WorkoutSessionId == sessionId);
+        if (currentSession is null)
+        {
+            return Results.Json(new { error = "Session not found." }, statusCode: 404);
+        }
+
+        var sessionLoggedExercises = currentSession.LoggedExercises.ToDictionary(le => le.LoggedExerciseId);
+        if (requestedLoggedExerciseIds.Any(id => !sessionLoggedExercises.ContainsKey(id)))
+        {
+            return Results.Json(
+                new { error = "One or more logged exercises are not part of this session." },
+                statusCode: 400);
+        }
+
+        currentSession.OverallEffort = body.OverallEffort;
+        if (setsSpecified)
+        {
+            currentSession.Sets = body.Sets;
+        }
+        foreach (var item in loggedExercises)
+        {
+            var loggedExercise = sessionLoggedExercises[item.LoggedExerciseId];
+            loggedExercise.LoggedWeight = string.IsNullOrWhiteSpace(item.LoggedWeight) ? null : item.LoggedWeight;
+            loggedExercise.Effort = item.Effort;
+        }
+
+        var affectedFacts = await WorkoutRecordFactManager.RefreshSessionContributionsAsync(db, currentSession);
+        await db.SaveChangesAsync();
+        await WorkoutRecordFactManager.RebuildHeadsAsync(db, affectedFacts.ExerciseIds, [affectedFacts.PlannedWorkoutId]);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+        return null;
+    });
+
+    if (updateFailure is not null)
+    {
+        return updateFailure;
+    }
 
     return await SessionDetailResponseBuilder.BuildAsync(sessionId, db);
 });
 
 app.MapDelete("/api/sessions/{sessionId:guid}", async (Guid sessionId, WorkoutTrackerDbContext db) =>
 {
-    var session = await db.WorkoutSessions
-        .Include(ws => ws.LoggedExercises)
-        .FirstOrDefaultAsync(ws => ws.WorkoutSessionId == sessionId);
-
-    if (session is null)
+    return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
     {
-        return Results.Json(new { error = "Session not found." }, statusCode: 404);
-    }
+        db.ChangeTracker.Clear();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var sessionToLock = await db.WorkoutSessions
+            .Include(ws => ws.LoggedExercises)
+            .FirstOrDefaultAsync(ws => ws.WorkoutSessionId == sessionId);
 
-    await using var transaction = await db.Database.BeginTransactionAsync();
-    await WorkoutRecordFactManager.AcquireSessionLocksAsync(db, session);
-    var affectedFacts = await WorkoutRecordFactManager.RemoveSessionContributionsAsync(db, session);
-    db.WorkoutSessions.Remove(session);
-    await db.SaveChangesAsync();
-    await WorkoutRecordFactManager.RebuildHeadsAsync(db, affectedFacts.ExerciseIds, [affectedFacts.PlannedWorkoutId]);
-    await db.SaveChangesAsync();
-    await transaction.CommitAsync();
+        if (sessionToLock is null)
+        {
+            return Results.Json(new { error = "Session not found." }, statusCode: 404);
+        }
 
-    return Results.NoContent();
+        await WorkoutRecordFactManager.AcquireSessionLocksAsync(db, sessionToLock);
+
+        db.ChangeTracker.Clear();
+        var session = await db.WorkoutSessions
+            .Include(ws => ws.LoggedExercises)
+            .FirstOrDefaultAsync(ws => ws.WorkoutSessionId == sessionId);
+        if (session is null)
+        {
+            return Results.Json(new { error = "Session not found." }, statusCode: 404);
+        }
+
+        var affectedFacts = await WorkoutRecordFactManager.RemoveSessionContributionsAsync(db, session);
+        db.WorkoutSessions.Remove(session);
+        await db.SaveChangesAsync();
+        await WorkoutRecordFactManager.RebuildHeadsAsync(db, affectedFacts.ExerciseIds, [affectedFacts.PlannedWorkoutId]);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+        return Results.NoContent();
+    });
 });
 
 app.Run();

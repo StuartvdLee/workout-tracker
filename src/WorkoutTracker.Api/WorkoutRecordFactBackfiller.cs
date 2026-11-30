@@ -13,83 +13,93 @@ internal static class WorkoutRecordFactBackfiller
         WorkoutTrackerDbContext db,
         CancellationToken cancellationToken = default)
     {
+        var executionStrategy = db.Database.CreateExecutionStrategy();
         while (true)
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-            await WorkoutRecordFactManager.AcquireLocksAsync(db, [BackfillLockKey], cancellationToken);
-
-            db.ChangeTracker.Clear();
-            var state = await db.RecordFactBackfillStates
-                .FirstOrDefaultAsync(candidate => candidate.Id == 1, cancellationToken)
-                ?? throw new InvalidOperationException("The workout record fact backfill state is missing.");
-
-            if (state.IsComplete)
+            var hasMore = await executionStrategy.ExecuteAsync(async () =>
             {
-                await transaction.CommitAsync(cancellationToken);
-                return;
-            }
+                db.ChangeTracker.Clear();
+                await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+                await WorkoutRecordFactManager.AcquireLocksAsync(db, [BackfillLockKey], cancellationToken);
 
-            if (state.LastCompletedAt is null && state.LastSessionId is null)
-            {
-                await db.ExerciseRecordProjections.ExecuteDeleteAsync(cancellationToken);
-                await db.WorkoutTotalRecordProjections.ExecuteDeleteAsync(cancellationToken);
-                await db.ExerciseRecordHeads.ExecuteDeleteAsync(cancellationToken);
-                await db.WorkoutTotalRecordHeads.ExecuteDeleteAsync(cancellationToken);
-            }
+                var state = await db.RecordFactBackfillStates
+                    .FirstOrDefaultAsync(candidate => candidate.Id == 1, cancellationToken)
+                    ?? throw new InvalidOperationException("The workout record fact backfill state is missing.");
 
-            var lastCompletedAt = state.LastCompletedAt;
-            var lastSessionId = state.LastSessionId;
-            var cursorCompletedAt = lastCompletedAt ?? DateTime.UnixEpoch;
-            var cursorSessionId = lastSessionId ?? Guid.Empty;
-            var page = await db.WorkoutSessions
-                .AsNoTracking()
-                .Where(session =>
-                    lastCompletedAt == null ||
-                    EF.Property<DateTime>(session, "CompletedAt") > cursorCompletedAt ||
-                    (EF.Property<DateTime>(session, "CompletedAt") == cursorCompletedAt &&
-                     session.WorkoutSessionId.CompareTo(cursorSessionId) > 0))
-                .OrderBy(session => EF.Property<DateTime>(session, "CompletedAt"))
-                .ThenBy(session => session.WorkoutSessionId)
-                .Select(session => new
+                if (state.IsComplete)
                 {
-                    session.WorkoutSessionId,
-                    CompletedAt = EF.Property<DateTime>(session, "CompletedAt"),
-                })
-                .Take(BatchSize)
-                .ToListAsync(cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                    return false;
+                }
 
-            if (page.Count == 0)
-            {
-                state.IsComplete = true;
+                if (state.LastCompletedAt is null && state.LastSessionId is null)
+                {
+                    await db.ExerciseRecordProjections.ExecuteDeleteAsync(cancellationToken);
+                    await db.WorkoutTotalRecordProjections.ExecuteDeleteAsync(cancellationToken);
+                    await db.ExerciseRecordHeads.ExecuteDeleteAsync(cancellationToken);
+                    await db.WorkoutTotalRecordHeads.ExecuteDeleteAsync(cancellationToken);
+                }
+
+                var lastCompletedAt = state.LastCompletedAt;
+                var lastSessionId = state.LastSessionId;
+                var cursorCompletedAt = lastCompletedAt ?? DateTime.UnixEpoch;
+                var cursorSessionId = lastSessionId ?? Guid.Empty;
+                var page = await db.WorkoutSessions
+                    .AsNoTracking()
+                    .Where(session =>
+                        lastCompletedAt == null ||
+                        EF.Property<DateTime>(session, "CompletedAt") > cursorCompletedAt ||
+                        (EF.Property<DateTime>(session, "CompletedAt") == cursorCompletedAt &&
+                         session.WorkoutSessionId.CompareTo(cursorSessionId) > 0))
+                    .OrderBy(session => EF.Property<DateTime>(session, "CompletedAt"))
+                    .ThenBy(session => session.WorkoutSessionId)
+                    .Select(session => new
+                    {
+                        session.WorkoutSessionId,
+                        CompletedAt = EF.Property<DateTime>(session, "CompletedAt"),
+                    })
+                    .Take(BatchSize)
+                    .ToListAsync(cancellationToken);
+
+                if (page.Count == 0)
+                {
+                    state.IsComplete = true;
+                    await db.SaveChangesAsync(cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                    return false;
+                }
+
+                var sessionIds = page.Select(item => item.WorkoutSessionId).ToArray();
+                var sessions = await db.WorkoutSessions
+                    .AsNoTracking()
+                    .Include(session => session.LoggedExercises)
+                    .Where(session => sessionIds.Contains(session.WorkoutSessionId))
+                    .ToDictionaryAsync(session => session.WorkoutSessionId, cancellationToken);
+                var exerciseHeadCache = new Dictionary<Guid, ExerciseRecordHead>();
+                var workoutHeadCache = new Dictionary<Guid, WorkoutTotalRecordHead>();
+
+                foreach (var item in page)
+                {
+                    var session = sessions[item.WorkoutSessionId];
+                    await WorkoutRecordFactManager.BuildSessionFactsAsync(
+                        db,
+                        session,
+                        exerciseHeadCache,
+                        workoutHeadCache,
+                        cancellationToken);
+                    state.LastCompletedAt = item.CompletedAt;
+                    state.LastSessionId = item.WorkoutSessionId;
+                }
+
                 await db.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
+                return true;
+            });
+
+            if (!hasMore)
+            {
                 return;
             }
-
-            var sessionIds = page.Select(item => item.WorkoutSessionId).ToArray();
-            var sessions = await db.WorkoutSessions
-                .AsNoTracking()
-                .Include(session => session.LoggedExercises)
-                .Where(session => sessionIds.Contains(session.WorkoutSessionId))
-                .ToDictionaryAsync(session => session.WorkoutSessionId, cancellationToken);
-            var exerciseHeadCache = new Dictionary<Guid, ExerciseRecordHead>();
-            var workoutHeadCache = new Dictionary<Guid, WorkoutTotalRecordHead>();
-
-            foreach (var item in page)
-            {
-                var session = sessions[item.WorkoutSessionId];
-                await WorkoutRecordFactManager.BuildSessionFactsAsync(
-                    db,
-                    session,
-                    exerciseHeadCache,
-                    workoutHeadCache,
-                    cancellationToken);
-                state.LastCompletedAt = item.CompletedAt;
-                state.LastSessionId = item.WorkoutSessionId;
-            }
-
-            await db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
         }
     }
 }

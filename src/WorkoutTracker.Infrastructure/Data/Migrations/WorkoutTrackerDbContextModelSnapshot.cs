@@ -538,6 +538,9 @@ namespace WorkoutTracker.Infrastructure.Data.Migrations
                     b.HasIndex("PlannedWorkoutId")
                         .HasDatabaseName("ix_workout_sessions_planned_workout_id");
 
+                    b.HasIndex("CompletedAt", "WorkoutSessionId")
+                        .HasDatabaseName("ix_workout_sessions_completed_at_workout_session_id");
+
                     b.ToTable("workout_sessions", "workout_tracker", t =>
                         {
                             t.HasCheckConstraint("ck_workout_session_overall_effort_range", "overall_effort IS NULL OR (overall_effort >= 1 AND overall_effort <= 10)");

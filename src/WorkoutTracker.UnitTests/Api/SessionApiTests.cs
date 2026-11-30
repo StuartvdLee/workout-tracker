@@ -90,6 +90,102 @@ public class SessionApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task UpdateSession_ConcurrentPartialEditsRefreshFromLockedSourceValues()
+    {
+        var (workoutId, exerciseId) = await CreateWorkoutWithExerciseAsync("Concurrent edit workout", "Concurrent edit exercise");
+        var session = await CreateSessionAsync(workoutId, exerciseId, "20", null, 3);
+        var loggedExerciseId = session.LoggedExercises.Single().LoggedExerciseId;
+        var arrivalInterceptor = new AdvisoryLockArrivalInterceptor(2);
+        using var host = _fixture.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            var registrations = services.Where(descriptor =>
+                descriptor.ServiceType == typeof(WorkoutTrackerDbContext) ||
+                descriptor.ServiceType == typeof(DbContextOptions<WorkoutTrackerDbContext>) ||
+                descriptor.ServiceType == typeof(DbContextOptions) ||
+                (descriptor.ServiceType.IsGenericType &&
+                 descriptor.ServiceType.GetGenericTypeDefinition() == typeof(IDbContextOptionsConfiguration<>) &&
+                 descriptor.ServiceType.GenericTypeArguments[0] == typeof(WorkoutTrackerDbContext))).ToList();
+            foreach (var registration in registrations)
+            {
+                services.Remove(registration);
+            }
+
+            var connection = Environment.GetEnvironmentVariable("TEST_DB_CONNECTION")
+                ?? "Host=localhost;Port=5432;Database=workout_tracker_test;Username=postgres;Password=postgres";
+            services.AddDbContext<WorkoutTrackerDbContext>(options => options
+                .UseNpgsql(connection)
+                .UseSnakeCaseNamingConvention()
+                .AddInterceptors(arrivalInterceptor));
+        }));
+        using var client = host.CreateClient();
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>();
+        await using var blocker = await db.Database.BeginTransactionAsync();
+        var exerciseLock = $"exercise:{exerciseId:N}";
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({exerciseLock}, 0))");
+
+        var setsEdit = client.PutAsJsonAsync($"/api/sessions/{session.WorkoutSessionId}", new { Sets = 5 });
+        var weightEdit = client.PutAsJsonAsync($"/api/sessions/{session.WorkoutSessionId}", new
+        {
+            LoggedExercises = new[] { new { LoggedExerciseId = loggedExerciseId, LoggedWeight = "30" } },
+        });
+        await arrivalInterceptor.WaitForArrivalsAsync();
+        await blocker.CommitAsync();
+        var responses = await Task.WhenAll(setsEdit, weightEdit);
+
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        var updatedSession = await db.WorkoutSessions
+            .Include(item => item.LoggedExercises)
+            .SingleAsync(item => item.WorkoutSessionId == session.WorkoutSessionId);
+        Assert.Equal(5, updatedSession.Sets);
+        Assert.Equal("30", Assert.Single(updatedSession.LoggedExercises).LoggedWeight);
+        Assert.Equal(1_500m, await db.WorkoutTotalRecordProjections
+            .Where(projection => projection.WorkoutSessionId == session.WorkoutSessionId)
+            .Select(projection => projection.CurrentTotalWeight)
+            .SingleAsync());
+    }
+
+    [Fact]
+    public async Task UpdateAndDeleteSession_RetryExplicitTransactionsWithNpgsqlStrategy()
+    {
+        var (workoutId, exerciseId) = await CreateWorkoutWithExerciseAsync("Retry session edits", "Retry session exercise");
+        var session = await CreateSessionAsync(workoutId, exerciseId, "20", null, 3);
+        var interceptor = new FailFirstCommitInterceptor();
+        using var retryHost = _fixture.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            var registrations = services.Where(descriptor =>
+                descriptor.ServiceType == typeof(WorkoutTrackerDbContext) ||
+                descriptor.ServiceType == typeof(DbContextOptions<WorkoutTrackerDbContext>) ||
+                descriptor.ServiceType == typeof(DbContextOptions) ||
+                (descriptor.ServiceType.IsGenericType &&
+                 descriptor.ServiceType.GetGenericTypeDefinition() == typeof(IDbContextOptionsConfiguration<>) &&
+                 descriptor.ServiceType.GenericTypeArguments[0] == typeof(WorkoutTrackerDbContext))).ToList();
+            foreach (var registration in registrations)
+            {
+                services.Remove(registration);
+            }
+
+            var connection = Environment.GetEnvironmentVariable("TEST_DB_CONNECTION")
+                ?? "Host=localhost;Port=5432;Database=workout_tracker_test;Username=postgres;Password=postgres";
+            services.AddDbContext<WorkoutTrackerDbContext>(options => options
+                .UseNpgsql(connection, npgsql => npgsql.EnableRetryOnFailure(1, TimeSpan.FromMilliseconds(10), null))
+                .UseSnakeCaseNamingConvention()
+                .AddInterceptors(interceptor));
+        }));
+        using var retryClient = retryHost.CreateClient();
+
+        var update = await retryClient.PutAsJsonAsync($"/api/sessions/{session.WorkoutSessionId}", new { Sets = 5 });
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        Assert.Equal(2, interceptor.CommitAttempts);
+
+        var delete = await retryClient.DeleteAsync($"/api/sessions/{session.WorkoutSessionId}");
+        Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
+        Assert.Equal(3, interceptor.CommitAttempts);
+    }
+
+    [Fact]
     public async Task GetSessionDetail_ComparesExercisesAcrossWorkoutsButScopesTotalRecords()
     {
         var (firstWorkoutId, exerciseId) = await CreateWorkoutWithExerciseAsync("Cross workout A", "Shared exercise");
@@ -162,6 +258,68 @@ public class SessionApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task DeleteExercise_RefreshesWorkoutContributionsAndPreservesRecordSnapshots()
+    {
+        var firstExerciseResponse = await _client.PostAsJsonAsync("/api/exercises", new { Name = "Retained delete exercise" });
+        var firstExercise = (await firstExerciseResponse.Content.ReadFromJsonAsync<ExerciseDto>())!;
+        var deletedExerciseResponse = await _client.PostAsJsonAsync("/api/exercises", new { Name = "Removed delete exercise" });
+        var deletedExercise = (await deletedExerciseResponse.Content.ReadFromJsonAsync<ExerciseDto>())!;
+        var workoutResponse = await _client.PostAsJsonAsync("/api/workouts", new
+        {
+            Name = "Delete exercise totals",
+            Exercises = new[]
+            {
+                new { ExerciseId = firstExercise.ExerciseId },
+                new { ExerciseId = deletedExercise.ExerciseId },
+            },
+        });
+        var workout = (await workoutResponse.Content.ReadFromJsonAsync<WorkoutDto>())!;
+        var originalResponse = await _client.PostAsJsonAsync($"/api/workouts/{workout.PlannedWorkoutId}/sessions", new
+        {
+            Sets = 3,
+            LoggedExercises = new[]
+            {
+                new { ExerciseId = firstExercise.ExerciseId, LoggedWeight = "20" },
+                new { ExerciseId = deletedExercise.ExerciseId, LoggedWeight = "30" },
+            },
+        });
+        originalResponse.EnsureSuccessStatusCode();
+        using var originalBody = JsonDocument.Parse(await originalResponse.Content.ReadAsStringAsync());
+        var originalSessionId = originalBody.RootElement.GetProperty("workoutSessionId").GetGuid();
+
+        var deletion = await _client.DeleteAsync($"/api/exercises/{deletedExercise.ExerciseId}");
+        Assert.Equal(HttpStatusCode.NoContent, deletion.StatusCode);
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>();
+        var originalTotal = await db.WorkoutTotalRecordProjections
+            .SingleAsync(projection => projection.WorkoutSessionId == originalSessionId);
+        Assert.Equal(600m, originalTotal.CurrentTotalWeight);
+        Assert.Equal(1_500m, originalTotal.RecordTotalWeight);
+        Assert.Equal("record", originalTotal.RecordStatus);
+        Assert.Equal(600m, await db.WorkoutTotalRecordHeads
+            .Where(head => head.PlannedWorkoutId == workout.PlannedWorkoutId)
+            .Select(head => head.MaximumTotalWeight)
+            .SingleAsync());
+
+        var nextResponse = await _client.PostAsJsonAsync($"/api/workouts/{workout.PlannedWorkoutId}/sessions", new
+        {
+            Sets = 3,
+            LoggedExercises = new[]
+            {
+                new { ExerciseId = firstExercise.ExerciseId, LoggedWeight = "25" },
+            },
+        });
+        nextResponse.EnsureSuccessStatusCode();
+        using var createdNext = JsonDocument.Parse(await nextResponse.Content.ReadAsStringAsync());
+        var nextSessionId = createdNext.RootElement.GetProperty("workoutSessionId").GetGuid();
+        using var nextBody = JsonDocument.Parse(await (await _client.GetAsync($"/api/sessions/{nextSessionId}"))
+            .Content.ReadAsStringAsync());
+        Assert.Equal("record", nextBody.RootElement.GetProperty("summary")
+            .GetProperty("workoutTotalRecord").GetProperty("status").GetString());
+    }
+
+    [Fact]
     public async Task UpdateSession_RepairsMaximumForFutureRecordComparisons()
     {
         var (workoutId, exerciseId) = await CreateWorkoutWithExerciseAsync("Edit repair workout", "Edit repair exercise");
@@ -226,6 +384,39 @@ public class SessionApiTests : IAsyncLifetime
         using var body = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
         Assert.Equal("record", Assert.Single(body.RootElement.GetProperty("exercises").EnumerateArray())
             .GetProperty("exerciseRecord").GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Backfill_RetriesWholeBatchWithNpgsqlExecutionStrategy()
+    {
+        var (workoutId, exerciseId) = await CreateWorkoutWithExerciseAsync("Retry backfill workout", "Retry backfill exercise");
+        await CreateSessionAsync(workoutId, exerciseId, "20", null, 3);
+
+        var interceptor = new FailFirstCommitInterceptor();
+        var connection = Environment.GetEnvironmentVariable("TEST_DB_CONNECTION")
+            ?? "Host=localhost;Port=5432;Database=workout_tracker_test;Username=postgres;Password=postgres";
+        var options = new DbContextOptionsBuilder<WorkoutTrackerDbContext>()
+            .UseNpgsql(connection, npgsql => npgsql.EnableRetryOnFailure(1, TimeSpan.FromMilliseconds(10), null))
+            .UseSnakeCaseNamingConvention()
+            .AddInterceptors(interceptor)
+            .Options;
+        await using var db = new WorkoutTrackerDbContext(options);
+        await db.ExerciseRecordProjections.ExecuteDeleteAsync();
+        await db.WorkoutTotalRecordProjections.ExecuteDeleteAsync();
+        await db.ExerciseRecordHeads.ExecuteDeleteAsync();
+        await db.WorkoutTotalRecordHeads.ExecuteDeleteAsync();
+        var state = await db.RecordFactBackfillStates.SingleAsync(item => item.Id == 1);
+        state.IsComplete = false;
+        state.LastCompletedAt = null;
+        state.LastSessionId = null;
+        await db.SaveChangesAsync();
+
+        await WorkoutRecordFactBackfiller.EnsureCompleteAsync(db);
+
+        Assert.Equal(3, interceptor.CommitAttempts);
+        Assert.Single(await db.ExerciseRecordProjections.ToListAsync());
+        Assert.Equal(20m, await db.ExerciseRecordHeads.Where(head => head.ExerciseId == exerciseId)
+            .Select(head => head.MaximumWeight).SingleAsync());
     }
 
     [Fact]
@@ -690,6 +881,54 @@ public class SessionApiTests : IAsyncLifetime
         }
     }
 
+    private sealed class AdvisoryLockArrivalInterceptor(int expectedArrivals) : DbCommandInterceptor
+    {
+        private readonly TaskCompletionSource _arrivals =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _arrivalCount;
+
+        public Task WaitForArrivalsAsync() => _arrivals.Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            RegisterArrival(command);
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<object> result,
+            CancellationToken cancellationToken = default)
+        {
+            RegisterArrival(command);
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            RegisterArrival(command);
+            return ValueTask.FromResult(result);
+        }
+
+        private void RegisterArrival(DbCommand command)
+        {
+            if (command.CommandText.Contains("pg_advisory_xact_lock", StringComparison.Ordinal) &&
+                Interlocked.Increment(ref _arrivalCount) >= expectedArrivals)
+            {
+                _arrivals.TrySetResult();
+            }
+        }
+    }
+
     [Fact]
     public async Task CreateSession_ReplayAfterHistoryEditReturnsOnlyOriginalId()
     {
@@ -945,6 +1184,31 @@ public class SessionApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var error = await response.Content.ReadFromJsonAsync<ErrorDto>();
         Assert.Equal("Logged weight must not exceed 100 characters.", error?.Error);
+    }
+
+    [Theory]
+    [InlineData("1.000000004")]
+    [InlineData("100000000000000000000")]
+    [InlineData("79228162514264337593543950335")]
+    [InlineData("1e1000")]
+    public async Task CreateSession_Returns400_WhenWeightIsOutsideSupportedRangeOrPrecision(string weight)
+    {
+        var (workoutId, exerciseId) = await CreateWorkoutWithExerciseAsync("Unsupported Weight", "Shrug");
+
+        var response = await _client.PostAsJsonAsync(
+            $"/api/workouts/{workoutId}/sessions",
+            new
+            {
+                Sets = 3,
+                LoggedExercises = new[]
+                {
+                    new { ExerciseId = exerciseId, LoggedWeight = weight, Notes = (string?)null, Effort = (int?)null }
+                },
+            });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var error = await response.Content.ReadFromJsonAsync<ErrorDto>();
+        Assert.Equal("Logged weight is outside the supported numeric range or precision.", error?.Error);
     }
 
     [Fact]
@@ -2268,6 +2532,32 @@ public class SessionApiTests : IAsyncLifetime
         var error = await response.Content.ReadFromJsonAsync<ErrorDto>();
         Assert.NotNull(error);
         Assert.Equal("Logged weight must not exceed 100 characters.", error.Error);
+
+        response = await _client.PutAsJsonAsync($"/api/sessions/{session.WorkoutSessionId}", new
+        {
+            OverallEffort = (int?)null,
+            LoggedExercises = new[]
+            {
+                new { loggedExercise.LoggedExerciseId, LoggedWeight = "1.000000004", Effort = (int?)5 },
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        error = await response.Content.ReadFromJsonAsync<ErrorDto>();
+        Assert.Equal("Logged weight is outside the supported numeric range or precision.", error?.Error);
+
+        response = await _client.PutAsJsonAsync($"/api/sessions/{session.WorkoutSessionId}", new
+        {
+            OverallEffort = (int?)null,
+            LoggedExercises = new[]
+            {
+                new { loggedExercise.LoggedExerciseId, LoggedWeight = "1e1000", Effort = (int?)5 },
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        error = await response.Content.ReadFromJsonAsync<ErrorDto>();
+        Assert.Equal("Logged weight is outside the supported numeric range or precision.", error?.Error);
 
         response = await _client.PutAsJsonAsync($"/api/sessions/{session.WorkoutSessionId}", new
         {
