@@ -1,4 +1,4 @@
-<Project Sdk="Aspire.AppHost.Sdk/13.6.5">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
@@ -8,12 +8,10 @@
     <UserSecretsId>10e6c8c8-12e7-4a72-8817-53a3f0843fcc</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.0" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" Version="17.0.0" />
     <PackageReference Include="Aspire.Hosting.PostgreSQL" Version="17.0.0" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
-  </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="..\WorkoutTracker.Api\WorkoutTracker.Api.csproj" />
-    <ProjectReference Include="..\WorkoutTracker.Web\WorkoutTracker.Web.csproj" />
   </ItemGroup>
 </Project>
