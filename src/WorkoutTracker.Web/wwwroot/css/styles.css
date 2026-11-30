@@ -12,6 +12,9 @@
   --color-border: #d1d5db;
   --color-border-focus: #2563eb;
   --color-chart-sets: #059669;
+  --color-record-bg: #fef3c7;
+  --color-record-text: #704300;
+  --color-record-border: #b77908;
 
   --font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-size-base: 1rem;
@@ -45,6 +48,9 @@
   --color-white: #1f2937;
   --color-border: #374151;
   --color-chart-sets: #34d399;
+  --color-record-bg: #493409;
+  --color-record-text: #ffe09a;
+  --color-record-border: #d6a53d;
 }
 
 /* === Reset === */
@@ -2460,6 +2466,11 @@ body.is-dragging .workout-selected__drag-handle {
   text-decoration: underline;
 }
 
+.session-detail__back:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
 .session-detail__title-group {
   display: flex;
   flex-direction: column;
@@ -2475,6 +2486,104 @@ body.is-dragging .workout-selected__drag-handle {
 .session-detail__date {
   font-size: var(--font-size-sm);
   color: var(--color-text-light);
+}
+
+.session-detail__completion {
+  margin-bottom: var(--spacing-md);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.session-detail__completion:empty {
+  display: none;
+}
+
+.session-detail__summary {
+  container-type: inline-size;
+  margin-bottom: var(--spacing-lg);
+  padding: var(--spacing-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background-color: var(--color-white);
+}
+
+.session-detail__summary-title {
+  margin-bottom: var(--spacing-md);
+  color: var(--color-text);
+  font-size: var(--font-size-lg);
+  font-weight: 700;
+}
+
+.session-detail__summary-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-sm);
+  margin: 0;
+}
+
+.session-detail__summary-metric {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 6rem;
+  padding: var(--spacing-sm);
+  border-radius: var(--radius);
+  background-color: var(--color-bg);
+}
+
+.session-detail__summary-metric dt {
+  margin-top: auto;
+  color: var(--color-text-light);
+  font-size: var(--font-size-sm);
+  overflow-wrap: break-word;
+  hyphens: none;
+}
+
+.session-detail__summary-metric dd {
+  order: -1;
+  margin: 0 0 var(--spacing-xs);
+  color: var(--color-text);
+  font-size: var(--font-size-lg);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.session-detail__summary-metric--record {
+  background-color: var(--color-record-bg);
+  box-shadow: inset 0 0 0 1px var(--color-record-border);
+}
+
+.session-detail__summary-metric--record dt,
+.session-detail__summary-metric--record dd {
+  color: var(--color-record-text);
+}
+
+.session-detail__summary-unavailable,
+.session-detail__record-unavailable {
+  color: var(--color-text-light);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+}
+
+.session-detail__summary-note {
+  margin-top: var(--spacing-sm);
+  color: var(--color-text-light);
+  font-size: var(--font-size-sm);
+}
+
+.session-detail__record {
+  display: block;
+  margin-top: var(--spacing-xs);
+  color: var(--color-primary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  white-space: normal;
+}
+
+.session-detail__record-unavailable {
+  display: block;
+  margin-top: var(--spacing-xs);
+  white-space: normal;
 }
 
 .session-detail__table-wrapper {
@@ -2674,6 +2783,19 @@ body.is-dragging .workout-selected__drag-handle {
   padding: var(--spacing-md);
   color: var(--color-text-light);
   text-align: center;
+}
+
+/* Columns follow the summary card's own width so labels never split mid-word. */
+@container (min-width: 40rem) {
+  .session-detail__summary-metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 15rem) {
+  .session-detail__summary-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* =============================================

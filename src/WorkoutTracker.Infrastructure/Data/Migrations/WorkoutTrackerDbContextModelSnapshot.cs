@@ -18,7 +18,7 @@ namespace WorkoutTracker.Infrastructure.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("workout_tracker")
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -75,6 +75,78 @@ namespace WorkoutTracker.Infrastructure.Data.Migrations
                         .HasDatabaseName("ix_exercise_muscles_exercise_id_muscle_id");
 
                     b.ToTable("exercise_muscles", "workout_tracker");
+                });
+
+            modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.ExerciseRecordHead", b =>
+                {
+                    b.Property<Guid>("ExerciseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("exercise_id");
+
+                    b.Property<int>("MalformedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("malformed_count");
+
+                    b.Property<decimal?>("MaximumWeight")
+                        .HasPrecision(28, 8)
+                        .HasColumnType("numeric(28,8)")
+                        .HasColumnName("maximum_weight");
+
+                    b.HasKey("ExerciseId")
+                        .HasName("pk_exercise_record_heads");
+
+                    b.ToTable("exercise_record_heads", "workout_tracker");
+                });
+
+            modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.ExerciseRecordProjection", b =>
+                {
+                    b.Property<Guid>("WorkoutSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workout_session_id");
+
+                    b.Property<Guid>("ExerciseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("exercise_id");
+
+                    b.Property<decimal?>("CurrentMaximumWeight")
+                        .HasPrecision(28, 8)
+                        .HasColumnType("numeric(28,8)")
+                        .HasColumnName("current_maximum_weight");
+
+                    b.Property<bool>("HasMalformedWeight")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_malformed_weight");
+
+                    b.Property<int>("PriorMalformedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("prior_malformed_count");
+
+                    b.Property<decimal?>("PriorMaximumWeight")
+                        .HasPrecision(28, 8)
+                        .HasColumnType("numeric(28,8)")
+                        .HasColumnName("prior_maximum_weight");
+
+                    b.Property<string>("RecordStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("record_status");
+
+                    b.Property<decimal?>("RecordWeight")
+                        .HasPrecision(28, 8)
+                        .HasColumnType("numeric(28,8)")
+                        .HasColumnName("record_weight");
+
+                    b.HasKey("WorkoutSessionId", "ExerciseId")
+                        .HasName("pk_exercise_record_projections");
+
+                    b.HasIndex("ExerciseId", "CurrentMaximumWeight")
+                        .HasDatabaseName("ix_exercise_record_projections_exercise_id_current_maximum_wei");
+
+                    b.HasIndex("ExerciseId", "HasMalformedWeight")
+                        .HasDatabaseName("ix_exercise_record_projections_exercise_id_has_malformed_weight");
+
+                    b.ToTable("exercise_record_projections", "workout_tracker");
                 });
 
             modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.LoggedExercise", b =>
@@ -289,6 +361,30 @@ namespace WorkoutTracker.Infrastructure.Data.Migrations
                     b.ToTable("planned_workout_exercises", "workout_tracker");
                 });
 
+            modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.RecordFactBackfillState", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("IsComplete")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_complete");
+
+                    b.Property<DateTime?>("LastCompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_completed_at");
+
+                    b.Property<Guid?>("LastSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("last_session_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_record_fact_backfill_states");
+
+                    b.ToTable("record_fact_backfill_states", "workout_tracker");
+                });
+
             modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.Workout", b =>
                 {
                     b.Property<Guid>("WorkoutId")
@@ -442,12 +538,88 @@ namespace WorkoutTracker.Infrastructure.Data.Migrations
                     b.HasIndex("PlannedWorkoutId")
                         .HasDatabaseName("ix_workout_sessions_planned_workout_id");
 
+                    b.HasIndex("CompletedAt", "WorkoutSessionId")
+                        .HasDatabaseName("ix_workout_sessions_completed_at_workout_session_id");
+
                     b.ToTable("workout_sessions", "workout_tracker", t =>
                         {
                             t.HasCheckConstraint("ck_workout_session_overall_effort_range", "overall_effort IS NULL OR (overall_effort >= 1 AND overall_effort <= 10)");
 
                             t.HasCheckConstraint("ck_workout_session_sets_allowed", "sets IS NULL OR sets IN (3, 5)");
                         });
+                });
+
+            modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.WorkoutTotalRecordHead", b =>
+                {
+                    b.Property<Guid>("PlannedWorkoutId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("planned_workout_id");
+
+                    b.Property<int>("IncompleteCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("incomplete_count");
+
+                    b.Property<decimal?>("MaximumTotalWeight")
+                        .HasPrecision(28, 8)
+                        .HasColumnType("numeric(28,8)")
+                        .HasColumnName("maximum_total_weight");
+
+                    b.HasKey("PlannedWorkoutId")
+                        .HasName("pk_workout_total_record_heads");
+
+                    b.ToTable("workout_total_record_heads", "workout_tracker");
+                });
+
+            modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.WorkoutTotalRecordProjection", b =>
+                {
+                    b.Property<Guid>("WorkoutSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workout_session_id");
+
+                    b.Property<decimal?>("CurrentTotalWeight")
+                        .HasPrecision(28, 8)
+                        .HasColumnType("numeric(28,8)")
+                        .HasColumnName("current_total_weight");
+
+                    b.Property<bool>("IsComplete")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_complete");
+
+                    b.Property<Guid?>("PlannedWorkoutId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("planned_workout_id");
+
+                    b.Property<int>("PriorIncompleteCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("prior_incomplete_count");
+
+                    b.Property<decimal?>("PriorMaximumTotalWeight")
+                        .HasPrecision(28, 8)
+                        .HasColumnType("numeric(28,8)")
+                        .HasColumnName("prior_maximum_total_weight");
+
+                    b.Property<string>("RecordStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("record_status");
+
+                    b.Property<decimal?>("RecordTotalWeight")
+                        .HasPrecision(28, 8)
+                        .HasColumnType("numeric(28,8)")
+                        .HasColumnName("record_total_weight");
+
+                    b.HasKey("WorkoutSessionId")
+                        .HasName("pk_workout_total_record_projections");
+
+                    b.HasIndex("PlannedWorkoutId", "CurrentTotalWeight")
+                        .HasDatabaseName("ix_workout_total_record_projections_planned_workout_id_current");
+
+                    b.HasIndex("PlannedWorkoutId", "IsComplete")
+                        .HasDatabaseName("ix_workout_total_record_projections_planned_workout_id_is_comp");
+
+                    b.ToTable("workout_total_record_projections", "workout_tracker");
                 });
 
             modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.WorkoutType", b =>
@@ -487,6 +659,33 @@ namespace WorkoutTracker.Infrastructure.Data.Migrations
                     b.Navigation("Exercise");
 
                     b.Navigation("Muscle");
+                });
+
+            modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.ExerciseRecordHead", b =>
+                {
+                    b.HasOne("WorkoutTracker.Infrastructure.Data.Models.Exercise", null)
+                        .WithMany()
+                        .HasForeignKey("ExerciseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_exercise_record_heads_exercises_exercise_id");
+                });
+
+            modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.ExerciseRecordProjection", b =>
+                {
+                    b.HasOne("WorkoutTracker.Infrastructure.Data.Models.Exercise", null)
+                        .WithMany()
+                        .HasForeignKey("ExerciseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_exercise_record_projections_exercises_exercise_id");
+
+                    b.HasOne("WorkoutTracker.Infrastructure.Data.Models.WorkoutSession", null)
+                        .WithMany()
+                        .HasForeignKey("WorkoutSessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_exercise_record_projections_workout_sessions_workout_sessio");
                 });
 
             modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.LoggedExercise", b =>
@@ -573,6 +772,16 @@ namespace WorkoutTracker.Infrastructure.Data.Migrations
                         .HasConstraintName("fk_workout_sessions_planned_workouts_planned_workout_id");
 
                     b.Navigation("PlannedWorkout");
+                });
+
+            modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.WorkoutTotalRecordProjection", b =>
+                {
+                    b.HasOne("WorkoutTracker.Infrastructure.Data.Models.WorkoutSession", null)
+                        .WithMany()
+                        .HasForeignKey("WorkoutSessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_workout_total_record_projections_workout_sessions_workout_s");
                 });
 
             modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.Exercise", b =>

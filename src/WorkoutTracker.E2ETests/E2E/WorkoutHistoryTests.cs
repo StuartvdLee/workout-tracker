@@ -3019,6 +3019,235 @@ public class WorkoutHistoryTests
     }
 
     [Fact]
+    public async Task SaveWorkout_ShowsResponsiveSummaryAndCompletionAnnouncement()
+    {
+        var page = await CreatePageAsync();
+        try
+        {
+            await page.SetViewportSizeAsync(320, 800);
+            var (workoutId, exerciseIds) = await CreateWorkoutViaApiAsync(page, "Summary Workout", "Squat");
+            var exerciseId = Assert.Single(exerciseIds);
+            await page.GotoAsync($"{_webApp.BaseUrl}/active-session?id={workoutId}&sets=3");
+            await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
+
+            await page.Locator($"#weight-{exerciseId}").FillAsync("60.5");
+            await page.Locator("#session-save").ClickAsync();
+            await page.Locator("#effort-modal-skip").ClickAsync();
+            await page.WaitForURLAsync(new Regex(@"/history/session\?id=.*&completed=1"));
+
+            await Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Workout completed. Here are your results.");
+            await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Workout summary" })).ToBeVisibleAsync();
+            await Expect(page.Locator(".session-detail__summary-metric").Filter(new() { HasText = "Completed sets" }))
+                .ToContainTextAsync("3");
+            await Expect(page.Locator(".session-detail__summary-metric").Filter(new() { HasText = "Total reps" }))
+                .ToContainTextAsync("30");
+            var weightMetric = page.Locator(".session-detail__summary-metric").Filter(new() { HasText = "Total weight moved" });
+            await Expect(weightMetric.Locator("dt")).ToHaveTextAsync("Total weight moved (kg)");
+            await Expect(weightMetric.Locator("dd")).ToHaveTextAsync("1,815");
+            await Expect(page.Locator(".session-detail__record").Filter(new() { HasText = "New workout total record" }))
+                .ToContainTextAsync("New workout total record");
+
+            var pageFitsViewport = await page.EvaluateAsync<bool>(
+                "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth");
+            Assert.True(pageFitsViewport, "The session summary should not cause horizontal page scrolling at 320px.");
+            foreach (var width in new[] { 320, 440, 600, 768, 956, 1024, 1440 })
+            {
+                await page.SetViewportSizeAsync(width, 800);
+                var wordsIntact = await page.Locator(".session-detail__summary-metrics").EvaluateAsync<bool>(
+                    """
+                    metrics => Array.from(metrics.querySelectorAll('dt, dd')).every(text => {
+                        const node = text.firstChild;
+                        const words = node.textContent.matchAll(/\S+/g);
+                        return Array.from(words).every(match => {
+                            const range = document.createRange();
+                            range.setStart(node, match.index);
+                            range.setEnd(node, match.index + match[0].length);
+                            return range.getClientRects().length === 1;
+                        });
+                    })
+                    """);
+                Assert.True(wordsIntact, $"Summary words should not be split across lines at {width}px.");
+                var textFitsBoxes = await page.Locator(".session-detail__summary-metrics").EvaluateAsync<bool>(
+                    """
+                    metrics => Array.from(metrics.querySelectorAll('.session-detail__summary-metric')).every(box => {
+                        const bounds = box.getBoundingClientRect();
+                        return Array.from(box.querySelectorAll('dt, dd')).every(text => {
+                            const range = document.createRange();
+                            range.selectNodeContents(text);
+                            return Array.from(range.getClientRects()).every(rect =>
+                                rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 &&
+                                rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1);
+                        });
+                    })
+                    """);
+                Assert.True(textFitsBoxes, $"Summary text should fit inside its box at {width}px.");
+            }
+            await page.SetViewportSizeAsync(1024, 800);
+            var metricsAligned = await page.Locator(".session-detail__summary-metrics").EvaluateAsync<bool>(
+                """
+                metrics => {
+                    const boxes = Array.from(metrics.querySelectorAll('.session-detail__summary-metric'));
+                    const values = boxes.map(box => box.querySelector('dd').getBoundingClientRect());
+                    const labels = boxes.map(box => box.querySelector('dt').getBoundingClientRect());
+                    const sameRow = (a, b) => Math.abs(boxes[a].getBoundingClientRect().top - boxes[b].getBoundingClientRect().top) < 1;
+                    return values.every((value, index) => value.bottom <= labels[index].top) &&
+                        boxes.every((_, a) => boxes.every((_, b) => !sameRow(a, b) ||
+                            (Math.abs(values[a].top - values[b].top) < 1 && Math.abs(labels[a].bottom - labels[b].bottom) < 1)));
+                }
+                """);
+            Assert.True(metricsAligned, "Summary values should align at the top and descriptions at the bottom of their boxes.");
+            await page.GotoAsync($"{_webApp.BaseUrl}/history/session?id={Uri.EscapeDataString(new Uri(page.Url).Query.Split("id=")[1].Split('&')[0])}");
+            await Expect(page.Locator("#session-detail-completion")).ToBeEmptyAsync();
+            await page.Locator("#session-detail-back").FocusAsync();
+            var focusVisible = await page.Locator("#session-detail-back")
+                .EvaluateAsync<bool>("element => getComputedStyle(element).outlineStyle !== 'none'");
+            Assert.True(focusVisible);
+        }
+        finally
+        {
+            await page.CloseAsync();
+        }
+    }
+
+    [Fact]
+    public async Task SessionDetail_HighlightsOnlyWorkoutTotalRecords()
+    {
+        var page = await CreatePageAsync();
+        try
+        {
+            var (workoutId, exerciseIds) = await CreateWorkoutViaApiAsync(page, "Record highlight", "Squat");
+            var exerciseId = Assert.Single(exerciseIds);
+
+            async Task<string> SaveSessionAsync(string? weight)
+            {
+                var response = await page.APIRequest.PostAsync($"{_webApp.BaseUrl}/api/workouts/{workoutId}/sessions", new()
+                {
+                    DataObject = new
+                    {
+                        sets = 3,
+                        loggedExercises = new[] { new { exerciseId, loggedWeight = weight } },
+                    },
+                });
+                Assert.True(response.Ok);
+                return (await response.JsonAsync())!.Value.GetProperty("workoutSessionId").GetString()!;
+            }
+
+            var recordId = await SaveSessionAsync("50");
+            var nonRecordId = await SaveSessionAsync("40");
+            var unavailableId = await SaveSessionAsync(null);
+
+            await page.GotoAsync($"{_webApp.BaseUrl}/history/session?id={recordId}");
+            var recordCard = page.Locator(".session-detail__summary-metric--record");
+            await Expect(recordCard).ToHaveCountAsync(1);
+            await Expect(recordCard.Locator("dt")).ToHaveTextAsync("Total weight moved (kg)");
+            await Expect(page.Locator(".session-detail__record")).ToContainTextAsync("New workout total record");
+
+            foreach (var theme in new[] { "light", "dark" })
+            {
+                await page.EvaluateAsync("(theme) => document.documentElement.setAttribute('data-theme', theme)", theme);
+                var recordIsReadable = await recordCard.EvaluateAsync<bool>(
+                    """
+                    card => {
+                        const rgb = color => color.match(/\d+/g).slice(0, 3).map(Number);
+                        const luminance = color => {
+                            const [r, g, b] = rgb(color).map(channel => {
+                                const value = channel / 255;
+                                return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+                            });
+                            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                        };
+                        const background = getComputedStyle(card).backgroundColor;
+                        const other = card.parentElement.querySelector('.session-detail__summary-metric:not(.session-detail__summary-metric--record)');
+                        return background !== getComputedStyle(other).backgroundColor &&
+                            Array.from(card.querySelectorAll('dt, dd')).every(text => {
+                                const foreground = getComputedStyle(text).color;
+                                const a = luminance(background);
+                                const b = luminance(foreground);
+                                return foreground !== getComputedStyle(other.querySelector(text.tagName.toLowerCase())).color &&
+                                    (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5;
+                            });
+                    }
+                    """);
+                Assert.True(recordIsReadable, $"Record card and text should be distinct and readable in {theme} mode.");
+            }
+
+            foreach (var sessionId in new[] { nonRecordId, unavailableId })
+            {
+                await page.GotoAsync($"{_webApp.BaseUrl}/history/session?id={sessionId}");
+                await Expect(page.Locator(".session-detail__summary-metric--record")).ToHaveCountAsync(0);
+                await Expect(page.Locator(".session-detail__record")).ToHaveCountAsync(0);
+            }
+        }
+        finally
+        {
+            await page.CloseAsync();
+        }
+    }
+
+    [Fact]
+    public async Task SessionDetail_HidesExerciseRecordCalloutAndScopesWorkoutTotal()
+    {
+        var page = await CreatePageAsync();
+        try
+        {
+            var (firstWorkoutId, exerciseIds) = await CreateWorkoutViaApiAsync(page, "First workout", "Shared exercise");
+            var exerciseId = Assert.Single(exerciseIds);
+            var firstSession = await page.APIRequest.PostAsync($"{_webApp.BaseUrl}/api/workouts/{firstWorkoutId}/sessions", new()
+            {
+                DataObject = new
+                {
+                    sets = 3,
+                    loggedExercises = new[] { new { exerciseId, loggedWeight = "50" } },
+                },
+            });
+            Assert.True(firstSession.Ok);
+
+            var (unrelatedWorkoutId, unrelatedExerciseIds) =
+                await CreateWorkoutViaApiAsync(page, "Unrelated workout", "Unrelated exercise");
+            var unrelatedExerciseId = Assert.Single(unrelatedExerciseIds);
+            var unrelatedSession = await page.APIRequest.PostAsync($"{_webApp.BaseUrl}/api/workouts/{unrelatedWorkoutId}/sessions", new()
+            {
+                DataObject = new
+                {
+                    sets = 5,
+                    loggedExercises = new[] { new { exerciseId = unrelatedExerciseId, loggedWeight = "500" } },
+                },
+            });
+            Assert.True(unrelatedSession.Ok);
+
+            var secondWorkout = await page.APIRequest.PostAsync($"{_webApp.BaseUrl}/api/workouts", new()
+            {
+                DataObject = new
+                {
+                    name = "Second workout",
+                    exercises = new[] { new { exerciseId } },
+                },
+            });
+            var secondWorkoutId = (await secondWorkout.JsonAsync())!.Value.GetProperty("plannedWorkoutId").GetString()!;
+            var currentSession = await page.APIRequest.PostAsync($"{_webApp.BaseUrl}/api/workouts/{secondWorkoutId}/sessions", new()
+            {
+                DataObject = new
+                {
+                    sets = 3,
+                    loggedExercises = new[] { new { exerciseId, loggedWeight = "55" } },
+                },
+            });
+            var sessionId = (await currentSession.JsonAsync())!.Value.GetProperty("workoutSessionId").GetString()!;
+
+            await page.GotoAsync($"{_webApp.BaseUrl}/history/session?id={sessionId}");
+            await Expect(page.Locator(".session-detail__cell--exercise .session-detail__record, .session-detail__cell--exercise .session-detail__record-unavailable"))
+                .ToHaveCountAsync(0);
+            await Expect(page.Locator(".session-detail__record").Filter(new() { HasText = "New workout total record" }))
+                .ToContainTextAsync("New workout total record");
+            await Expect(page.Locator("#session-detail-completion")).ToBeEmptyAsync();
+        }
+        finally
+        {
+            await page.CloseAsync();
+        }
+    }
+
+    [Fact]
     public async Task SaveWorkout_EffortModal_TrapsKeyboardFocus()
     {
         var page = await CreatePageAsync();

@@ -18,6 +18,11 @@ public class WorkoutTrackerDbContext(DbContextOptions<WorkoutTrackerDbContext> o
     public DbSet<LoggedExercise> LoggedExercises => Set<LoggedExercise>();
     public DbSet<WorkoutCompletionReceipt> WorkoutCompletionReceipts => Set<WorkoutCompletionReceipt>();
     public DbSet<WorkoutCompletionRejection> WorkoutCompletionRejections => Set<WorkoutCompletionRejection>();
+    public DbSet<ExerciseRecordProjection> ExerciseRecordProjections => Set<ExerciseRecordProjection>();
+    public DbSet<WorkoutTotalRecordProjection> WorkoutTotalRecordProjections => Set<WorkoutTotalRecordProjection>();
+    public DbSet<ExerciseRecordHead> ExerciseRecordHeads => Set<ExerciseRecordHead>();
+    public DbSet<WorkoutTotalRecordHead> WorkoutTotalRecordHeads => Set<WorkoutTotalRecordHead>();
+    public DbSet<RecordFactBackfillState> RecordFactBackfillStates => Set<RecordFactBackfillState>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -34,6 +39,62 @@ public class WorkoutTrackerDbContext(DbContextOptions<WorkoutTrackerDbContext> o
             entity.HasKey(e => new { e.OperationId, e.RequestFingerprint });
             entity.Property(e => e.RequestFingerprint).HasMaxLength(67);
             entity.Property(e => e.Error).IsRequired().HasMaxLength(200);
+        });
+
+        modelBuilder.Entity<ExerciseRecordProjection>(entity =>
+        {
+            entity.HasKey(e => new { e.WorkoutSessionId, e.ExerciseId });
+            entity.Property(e => e.CurrentMaximumWeight).HasPrecision(28, 8);
+            entity.Property(e => e.RecordWeight).HasPrecision(28, 8);
+            entity.Property(e => e.PriorMaximumWeight).HasPrecision(28, 8);
+            entity.Property(e => e.RecordStatus).IsRequired().HasMaxLength(20);
+            entity.HasOne<WorkoutSession>()
+                .WithMany()
+                .HasForeignKey(e => e.WorkoutSessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Exercise>()
+                .WithMany()
+                .HasForeignKey(e => e.ExerciseId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.ExerciseId, e.CurrentMaximumWeight });
+            entity.HasIndex(e => new { e.ExerciseId, e.HasMalformedWeight });
+        });
+
+        modelBuilder.Entity<WorkoutTotalRecordProjection>(entity =>
+        {
+            entity.HasKey(e => e.WorkoutSessionId);
+            entity.Property(e => e.CurrentTotalWeight).HasPrecision(28, 8);
+            entity.Property(e => e.RecordTotalWeight).HasPrecision(28, 8);
+            entity.Property(e => e.PriorMaximumTotalWeight).HasPrecision(28, 8);
+            entity.Property(e => e.RecordStatus).IsRequired().HasMaxLength(20);
+            entity.HasOne<WorkoutSession>()
+                .WithMany()
+                .HasForeignKey(e => e.WorkoutSessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.PlannedWorkoutId, e.CurrentTotalWeight });
+            entity.HasIndex(e => new { e.PlannedWorkoutId, e.IsComplete });
+        });
+
+        modelBuilder.Entity<ExerciseRecordHead>(entity =>
+        {
+            entity.HasKey(e => e.ExerciseId);
+            entity.Property(e => e.MaximumWeight).HasPrecision(28, 8);
+            entity.HasOne<Exercise>()
+                .WithMany()
+                .HasForeignKey(e => e.ExerciseId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<WorkoutTotalRecordHead>(entity =>
+        {
+            entity.HasKey(e => e.PlannedWorkoutId);
+            entity.Property(e => e.MaximumTotalWeight).HasPrecision(28, 8);
+        });
+
+        modelBuilder.Entity<RecordFactBackfillState>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
         });
 
         modelBuilder.Entity<WorkoutType>(entity =>
@@ -156,6 +217,7 @@ public class WorkoutTrackerDbContext(DbContextOptions<WorkoutTrackerDbContext> o
                 .OnDelete(DeleteBehavior.SetNull);
 
             entity.Property<DateTime>("CompletedAt").HasDefaultValueSql("now()");
+            entity.HasIndex("CompletedAt", nameof(WorkoutSession.WorkoutSessionId));
 
             entity.ToTable(t =>
             {

@@ -18,6 +18,20 @@ interface SessionExerciseWithPrevious {
   readonly previousEffort: number | null;
 }
 
+interface WorkoutRecordState {
+  readonly status: "record" | "not-record" | "unavailable";
+  readonly weight: number | null;
+}
+
+interface WorkoutSummary {
+  readonly exerciseCount: number;
+  readonly completedSets: number | null;
+  readonly totalReps: number | null;
+  readonly totalWeightMoved: number | null;
+  readonly weightStatus: "complete" | "partial" | "unavailable";
+  readonly workoutTotalRecord?: WorkoutRecordState;
+}
+
 interface SessionDetailWithPrevious {
   readonly workoutSessionId: string;
   readonly plannedWorkoutId: string | null;
@@ -27,6 +41,7 @@ interface SessionDetailWithPrevious {
   readonly sets?: number | null;
   readonly previousOverallEffort: number | null;
   readonly exercises: SessionExerciseWithPrevious[];
+  readonly summary?: WorkoutSummary;
 }
 
 interface SessionTrendsExercise {
@@ -81,6 +96,7 @@ export async function render(container: HTMLElement): Promise<void> {
           <span class="session-detail__date" id="session-detail-date"></span>
         </div>
       </div>
+      <div class="session-detail__completion" id="session-detail-completion" role="status" aria-live="polite"></div>
       <div class="session-detail__loading" id="session-detail-loading">Loading...</div>
       <div id="session-detail-content" style="display:none;"></div>
       <div class="session-detail__error" id="session-detail-error" style="display:none;"></div>
@@ -93,16 +109,17 @@ export async function render(container: HTMLElement): Promise<void> {
 
   const params = new URLSearchParams(window.location.search);
   const sessionId = params.get("id");
+  const isCompletionContext = params.get("completed") === "1";
 
   if (!sessionId) {
     navigate("/history");
     return;
   }
 
-  await loadSessionDetail(sessionId);
+  await loadSessionDetail(sessionId, isCompletionContext);
 }
 
-async function loadSessionDetail(sessionId: string): Promise<void> {
+async function loadSessionDetail(sessionId: string, isCompletionContext: boolean): Promise<void> {
   const loadingEl = document.getElementById("session-detail-loading") as HTMLElement | null;
   const errorEl = document.getElementById("session-detail-error") as HTMLElement | null;
   const titleGroupEl = document.getElementById("session-detail-title-group") as HTMLElement | null;
@@ -137,6 +154,10 @@ async function loadSessionDetail(sessionId: string): Promise<void> {
     }
     currentSession = session;
     renderSessionContent(session, false);
+    if (isCompletionContext) {
+      const completionEl = document.getElementById("session-detail-completion");
+      if (completionEl) completionEl.textContent = "Workout completed. Here are your results.";
+    }
   } catch {
     if (loadingEl) loadingEl.style.display = "none";
     if (errorEl) {
@@ -171,6 +192,64 @@ function formatDate(isoDate: string): string {
   return `${detailDateFormatter.format(date)} · ${detailTimeFormatter.format(date)}`;
 }
 
+function renderWorkoutSummary(session: SessionDetailWithPrevious): string {
+  const summary = session.summary;
+  if (!summary) return "";
+
+  const weight = summary.totalWeightMoved === null
+    ? `<span class="session-detail__summary-unavailable">Unavailable</span>`
+    : formatSummaryNumber(summary.totalWeightMoved);
+  const weightStatus = summary.weightStatus === "partial"
+    ? `<p class="session-detail__summary-note">Partial total; some weights unavailable.</p>`
+    : summary.weightStatus === "unavailable"
+      ? `<p class="session-detail__summary-note">Total weight moved unavailable.</p>`
+      : "";
+  const isWorkoutRecord = summary.workoutTotalRecord?.status === "record" &&
+    summary.workoutTotalRecord.weight !== null;
+
+  return `
+    <section class="session-detail__summary" aria-labelledby="session-detail-summary-title">
+      <h2 class="session-detail__summary-title" id="session-detail-summary-title">Workout summary</h2>
+      <dl class="session-detail__summary-metrics">
+        <div class="session-detail__summary-metric">
+          <dt>Exercises</dt><dd>${summary.exerciseCount}</dd>
+        </div>
+        <div class="session-detail__summary-metric">
+          <dt>Completed sets</dt><dd>${formatAvailableMetric(summary.completedSets)}</dd>
+        </div>
+        <div class="session-detail__summary-metric">
+          <dt>Total reps</dt><dd>${formatAvailableMetric(summary.totalReps)}</dd>
+        </div>
+        <div class="session-detail__summary-metric${isWorkoutRecord ? " session-detail__summary-metric--record" : ""}">
+          <dt>Total weight moved (kg)</dt><dd>${weight}</dd>
+        </div>
+      </dl>
+      ${weightStatus}
+      ${renderWorkoutTotalRecord(summary)}
+    </section>`;
+}
+
+function renderWorkoutTotalRecord(summary: WorkoutSummary): string {
+  const record = summary.workoutTotalRecord;
+  if (record?.status === "record" && record.weight !== null) {
+    return `<p class="session-detail__record">New workout total record: ${formatSummaryNumber(record.weight)} kg</p>`;
+  }
+  if (record?.status === "unavailable" && summary.totalWeightMoved !== null) {
+    return `<p class="session-detail__record-unavailable">Workout total record comparison unavailable.</p>`;
+  }
+  return "";
+}
+
+function formatAvailableMetric(value: number | null): string {
+  return value === null
+    ? `<span class="session-detail__summary-unavailable">Unavailable</span>`
+    : `${value}`;
+}
+
+function formatSummaryNumber(value: number | null): string {
+  return value === null ? "—" : value.toLocaleString("en-GB", { maximumFractionDigits: 2 });
+}
+
 function renderDetailTable(session: SessionDetailWithPrevious): string {
   const rows =
     session.exercises.length === 0
@@ -186,7 +265,9 @@ function renderDetailTable(session: SessionDetailWithPrevious): string {
 
             return `
             <tr class="session-detail__row">
-              <td class="session-detail__cell session-detail__cell--exercise" title="${escapeHtml(ex.exerciseName)}" aria-label="${escapeHtml(ex.exerciseName)}">${escapeHtml(ex.exerciseName)}</td>
+              <td class="session-detail__cell session-detail__cell--exercise" title="${escapeHtml(ex.exerciseName)}" aria-label="${escapeHtml(ex.exerciseName)}">
+                ${escapeHtml(ex.exerciseName)}
+              </td>
               <td class="session-detail__cell">${weight}</td>
               <td class="session-detail__cell session-detail__cell--prev">${prevWeight}</td>
               <td class="session-detail__cell">${sets}</td>
@@ -198,6 +279,7 @@ function renderDetailTable(session: SessionDetailWithPrevious): string {
           .join("");
 
   return `
+    ${renderWorkoutSummary(session)}
     <div class="session-detail__table-wrapper">
       <table class="session-detail__table" aria-label="Session exercises">
         <thead>

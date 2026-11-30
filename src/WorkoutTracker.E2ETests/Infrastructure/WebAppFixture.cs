@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -967,64 +968,7 @@ public class WebAppFixture : WebApplicationFactory<Program>
                 return Results.Json(new { error = "Session not found." }, statusCode: 404);
             }
 
-            List<MockExercise> exerciseSnapshot;
-            lock (_exercisesLock)
-            {
-                exerciseSnapshot = [.. _exercises];
-            }
-
-            List<MockWorkoutSession> sessionSnapshot;
-            lock (_sessionsLock)
-            {
-                sessionSnapshot = [.. _sessions];
-            }
-
-            var currentSessionId = Guid.Parse(session.SessionId);
-            var priorSessions = sessionSnapshot
-                .Where(s =>
-                    string.Equals(s.PlannedWorkoutId, session.PlannedWorkoutId, StringComparison.OrdinalIgnoreCase) &&
-                    Guid.TryParse(s.SessionId, out var candidateSessionId) &&
-                    (
-                        s.CompletedAt < session.CompletedAt ||
-                        (s.CompletedAt == session.CompletedAt &&
-                         candidateSessionId.CompareTo(currentSessionId) < 0)
-                    ))
-                .OrderByDescending(s => s.CompletedAt)
-                .ThenByDescending(s => Guid.Parse(s.SessionId))
-                .ToList();
-
-            var targetExerciseIds = session.LoggedExercises
-                .Select(e => e.ExerciseId)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var previousExercises = SelectLatestUsableExercises(priorSessions, targetExerciseIds);
-            var priorSession = priorSessions.FirstOrDefault();
-
-            return Results.Ok(new
-            {
-                WorkoutSessionId = session.SessionId,
-                session.PlannedWorkoutId,
-                session.WorkoutName,
-                session.CompletedAt,
-                OverallEffort = session.OverallEffort,
-                Sets = session.Sets,
-                PreviousOverallEffort = priorSession?.OverallEffort,
-                Exercises = session.LoggedExercises.Select(le =>
-                {
-                    var ex = exerciseSnapshot.FirstOrDefault(e =>
-                        string.Equals(e.ExerciseId, le.ExerciseId, StringComparison.OrdinalIgnoreCase));
-                    previousExercises.TryGetValue(le.ExerciseId, out var prior);
-                    return new
-                    {
-                        le.LoggedExerciseId,
-                        ExerciseName = ex?.Name ?? "",
-                        le.LoggedWeight,
-                        le.Effort,
-                        PreviousWeight = prior?.LoggedWeight,
-                        PreviousEffort = prior?.Effort,
-                        PreviousSets = prior?.Sets,
-                    };
-                }).ToList(),
-            });
+            return BuildSessionDetailResponse(session);
         });
 
         // Mock API endpoint to edit completed session values
@@ -1258,6 +1202,13 @@ public class WebAppFixture : WebApplicationFactory<Program>
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var previousExercises = SelectLatestUsableExercises(priorSessions, targetExerciseIds);
         var priorSession = priorSessions.FirstOrDefault();
+        var summary = CalculateMockSummary(session);
+        var earlierExerciseSessions = sessionSnapshot
+            .Where(candidate => IsEarlierSession(candidate, session))
+            .ToArray();
+        var earlierWorkoutSessions = earlierExerciseSessions
+            .Where(candidate => string.Equals(candidate.PlannedWorkoutId, session.PlannedWorkoutId, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
 
         return Results.Ok(new
         {
@@ -1283,10 +1234,141 @@ public class WebAppFixture : WebApplicationFactory<Program>
                     PreviousWeight = prior?.LoggedWeight,
                     PreviousEffort = prior?.Effort,
                     PreviousSets = prior?.Sets,
+                    ExerciseRecord = CalculateMockExerciseRecord(le.ExerciseId, session, earlierExerciseSessions),
                 };
             }).ToList(),
+            Summary = new
+            {
+                summary.ExerciseCount,
+                summary.CompletedSets,
+                summary.TotalReps,
+                summary.TotalWeightMoved,
+                summary.WeightStatus,
+                WorkoutTotalRecord = CalculateMockWorkoutRecord(summary, earlierWorkoutSessions),
+            },
         });
     }
+
+    private static bool IsEarlierSession(MockWorkoutSession candidate, MockWorkoutSession current)
+    {
+        var candidateId = Guid.Parse(candidate.SessionId);
+        var currentId = Guid.Parse(current.SessionId);
+        return candidate.CompletedAt < current.CompletedAt ||
+               (candidate.CompletedAt == current.CompletedAt && candidateId.CompareTo(currentId) < 0);
+    }
+
+    private static object CalculateMockExerciseRecord(
+        string exerciseId,
+        MockWorkoutSession current,
+        IEnumerable<MockWorkoutSession> priorSessions)
+    {
+        var currentContribution = GetMockExerciseContribution(current, exerciseId);
+        var priorContributions = priorSessions
+            .Select(session => GetMockExerciseContribution(session, exerciseId))
+            .ToArray();
+        var priorMaximum = priorContributions
+            .Where(contribution => contribution.Maximum is not null)
+            .Select(contribution => contribution.Maximum)
+            .Max();
+        var priorMalformedCount = priorContributions.Count(contribution => contribution.Malformed);
+        var status = currentContribution.Maximum is null || currentContribution.Malformed || priorMalformedCount > 0
+            ? "unavailable"
+            : priorMaximum is null || currentContribution.Maximum > priorMaximum
+                ? "record"
+                : "not-record";
+        return new { Status = status, Weight = currentContribution.Maximum };
+    }
+
+    private static (decimal? Maximum, bool Malformed) GetMockExerciseContribution(
+        MockWorkoutSession session,
+        string exerciseId)
+    {
+        var weights = session.LoggedExercises
+            .Where(exercise => string.Equals(exercise.ExerciseId, exerciseId, StringComparison.OrdinalIgnoreCase))
+            .Select(exercise => exercise.LoggedWeight)
+            .ToArray();
+        var numericWeights = weights
+            .Select(weight => (Parsed: TryParseMockWeight(weight, out var value), Value: value))
+            .Where(result => result.Parsed)
+            .Select(result => result.Value)
+            .ToArray();
+        return (
+            numericWeights.Length == 0 ? null : numericWeights.Max(),
+            weights.Any(weight => !string.IsNullOrWhiteSpace(weight) && !TryParseMockWeight(weight, out _)));
+    }
+
+    private static (
+        int ExerciseCount,
+        int? CompletedSets,
+        int? TotalReps,
+        decimal? TotalWeightMoved,
+        string WeightStatus) CalculateMockSummary(MockWorkoutSession session)
+    {
+        var groupedExercises = session.LoggedExercises.GroupBy(exercise => exercise.ExerciseId).ToArray();
+        var exerciseCount = groupedExercises.Length;
+        int? completedSets = session.Sets is null ? null : exerciseCount * session.Sets.Value;
+        int? totalReps = completedSets is null ? null : completedSets.Value * 10;
+        if (session.Sets is null || groupedExercises.Length == 0)
+            return (exerciseCount, completedSets, totalReps, null, "unavailable");
+
+        decimal total = 0;
+        var hasIncompleteWeight = false;
+        var usableWeightCount = 0;
+        foreach (var group in groupedExercises)
+        {
+            var weights = group.Select(exercise => exercise.LoggedWeight).ToArray();
+            var parsedWeights = weights
+                .Select(weight => (Parsed: TryParseMockWeight(weight, out var value), Value: value))
+                .Where(result => result.Parsed)
+                .Select(result => result.Value)
+                .ToArray();
+            if (parsedWeights.Length == 0)
+            {
+                hasIncompleteWeight = true;
+                continue;
+            }
+
+            total += parsedWeights.Max() * session.Sets.Value * 10;
+            usableWeightCount++;
+            hasIncompleteWeight |= parsedWeights.Length != weights.Length;
+        }
+
+        return usableWeightCount == 0
+            ? (exerciseCount, completedSets, totalReps, null, "unavailable")
+            : (exerciseCount, completedSets, totalReps, total, hasIncompleteWeight ? "partial" : "complete");
+    }
+
+    private static object CalculateMockWorkoutRecord(
+        (
+            int ExerciseCount,
+            int? CompletedSets,
+            int? TotalReps,
+            decimal? TotalWeightMoved,
+            string WeightStatus) summary,
+        IEnumerable<MockWorkoutSession> priorSessions)
+    {
+        var priorTotals = priorSessions.Select(CalculateMockSummary).ToArray();
+        var incompleteCount = priorTotals.Count(total => total.WeightStatus != "complete");
+        var priorMaximum = priorTotals
+            .Where(total => total.WeightStatus == "complete")
+            .Select(total => total.TotalWeightMoved)
+            .Max();
+        var complete = summary.WeightStatus == "complete" && summary.TotalWeightMoved is not null;
+        var status = !complete || incompleteCount > 0
+            ? "unavailable"
+            : priorMaximum is null || summary.TotalWeightMoved > priorMaximum
+                ? "record"
+                : "not-record";
+        return new { Status = status, Weight = summary.TotalWeightMoved };
+    }
+
+    private static bool TryParseMockWeight(string? value, out decimal weight) =>
+        decimal.TryParse(
+            value,
+            NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint |
+            NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite,
+            CultureInfo.InvariantCulture,
+            out weight);
 
     private sealed record LatestMockExerciseComparison(
         string ExerciseId,
