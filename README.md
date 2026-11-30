@@ -20,10 +20,17 @@ Workout drafts stay on the device and require browser storage and Web Locks. Sta
 ## Prerequisites
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- [Aspire CLI 17.0.0](https://aspire.dev/get-started/install-cli/) (required to build and run the AppHost)
 - [Node.js](https://nodejs.org/) (for TypeScript compilation)
 - [Docker](https://www.docker.com/) (required for PostgreSQL via .NET Aspire)
 
 ## Getting Started
+
+Install the matching Aspire CLI and ensure `~/.dotnet/tools` is on your PATH:
+
+```bash
+dotnet tool install --global Aspire.Cli --version 17.0.0
+```
 
 ### Local secrets (first-time setup)
 
