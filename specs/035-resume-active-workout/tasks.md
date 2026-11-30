@@ -97,6 +97,7 @@ description: "Tasks for resuming an in-progress workout after a refresh"
 - [X] T027 Request **SE: Security** review of the draft storage, untrusted inputs, idempotent API and receipt retention described in `specs/035-resume-active-workout/plan.md`; address findings and record the outcome in `specs/035-resume-active-workout/quickstart.md`
 - [X] T028 Record deployment observations and the user-managed SSO assumption in `specs/035-resume-active-workout/quickstart.md`; no application-level SSO configuration was added
 - [X] T029 Add durable rejection fences, bounded retention admission, unkeyed versioned fingerprints and the forward-only fingerprint transition in `src/WorkoutTracker.Api/Program.cs` and `src/WorkoutTracker.Infrastructure/Data/`
+- [X] T030 Center successful autosave feedback beneath the active-session action buttons, reduce its visual emphasis, and verify its placement and hierarchy in `src/WorkoutTracker.Web/wwwroot/ts/pages/active-session.ts`, `src/WorkoutTracker.Web/wwwroot/css/styles.css` and `src/WorkoutTracker.E2ETests/E2E/WorkoutHistoryTests.cs`; document the UX in the feature specification and UI contract.
 
 ## Original Dependencies & Execution Order
 

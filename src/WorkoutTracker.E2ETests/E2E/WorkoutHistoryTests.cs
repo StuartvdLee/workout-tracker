@@ -382,7 +382,15 @@ public class WorkoutHistoryTests
             await page.GotoAsync($"{_webApp.BaseUrl}/active-session?id={workoutId}&sets=5");
             await page.Locator($"#weight-{exerciseId}").FillAsync("42.5");
             await page.Locator($"#effort-{exerciseId}").FillAsync("7");
-            await Expect(page.Locator("#draft-status")).ToContainTextAsync("saved");
+            var status = page.Locator("#draft-status");
+            await Expect(status).ToHaveTextAsync("This workout's progress is saved in this browser.");
+            await Expect(status).ToHaveCSSAsync("text-align", "center");
+            Assert.True(await status.EvaluateAsync<bool>("element => Number.parseFloat(getComputedStyle(element).fontSize) < Number.parseFloat(getComputedStyle(document.querySelector('#session-save')).fontSize)"));
+            var statusBox = await status.BoundingBoxAsync();
+            var actionsBox = await page.Locator(".active-session__actions").BoundingBoxAsync();
+            Assert.NotNull(statusBox);
+            Assert.NotNull(actionsBox);
+            Assert.True(statusBox!.Y >= actionsBox!.Y + actionsBox.Height);
             await page.ReloadAsync();
             await Expect(page.Locator($"#weight-{exerciseId}")).ToHaveValueAsync("42.5");
             await Expect(page.Locator($"#effort-{exerciseId}")).ToHaveValueAsync("7");

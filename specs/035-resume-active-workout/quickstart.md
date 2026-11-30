@@ -42,7 +42,7 @@ The API tests must exercise concurrent duplicate requests, history edits before 
 
 ## Manual Journey
 
-1. Start the app following [README.md](../../README.md). Select a workout and 3 or 5 sets; enter weights and effort, commit a changed exercise order, and wait for saved feedback.
+1. Start the app following [README.md](../../README.md). Select a workout and 3 or 5 sets; enter weights and effort, commit a changed exercise order, and wait for saved feedback. Confirm the successful-save note is centered beneath Save Workout and Cancel and is visually quieter than the controls; confirm save failures remain actionable.
 2. Refresh, confirm the same workout, values, sets and order are restored, change values and refresh again. Existing history must remain visible.
 3. Finish the workout and refresh; exactly one completed entry exists and no active draft returns. Repeat with explicit discard and verify no new history entry.
 4. Disable or fault browser storage in a disposable browser profile. Confirm actionable failure feedback and retry without losing displayed values. Seed invalid draft data and confirm it is not silently discarded.

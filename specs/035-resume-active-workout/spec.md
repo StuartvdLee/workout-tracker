@@ -23,6 +23,7 @@ As someone recording a workout, I want my in-progress workout and entered values
 1. **Given** a user has selected sets, started a workout and entered exercise values, **When** the progress has been saved and the user refreshes the page, **Then** the same active workout is restored with those values and selections unchanged.
 2. **Given** a user has restored an active workout, **When** they edit its values and refresh again, **Then** the latest saved values are restored rather than the earlier values.
 3. **Given** the user has no active workout, **When** they open or refresh the workout page, **Then** no active draft is created and existing workout history remains available.
+4. **Given** an active workout change is saved successfully, **When** the save confirmation is shown, **Then** it appears centered beneath the Save Workout and Cancel buttons as a subdued, conversational note rather than primary text.
 
 ---
 
@@ -88,6 +89,7 @@ As someone recording a workout, I want clear feedback when workout progress cann
 - **UX-001**: The active workout MUST be clearly distinguishable from completed workout history and immediately usable after restoration.
 - **UX-002**: Save and restore failures MUST use clear, actionable language that explains whether progress may be lost and what the user can do next.
 - **UX-003**: Completion and discard MUST provide feedback consistent with the existing workout flow; discard MUST be an explicit user action.
+- **UX-004**: A successful autosave confirmation MUST read "This workout's progress is saved in this browser." and appear centered beneath the Save Workout and Cancel buttons in a subdued visual style. Save failures and other actionable status messages MUST retain their clear, prominent presentation.
 
 ### Security and Privacy Requirements
 
