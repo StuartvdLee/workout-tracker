@@ -18,6 +18,7 @@ internal static class WorkoutRecordFactBackfiller
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             await WorkoutRecordFactManager.AcquireLocksAsync(db, [BackfillLockKey], cancellationToken);
 
+            db.ChangeTracker.Clear();
             var state = await db.RecordFactBackfillStates
                 .FirstOrDefaultAsync(candidate => candidate.Id == 1, cancellationToken)
                 ?? throw new InvalidOperationException("The workout record fact backfill state is missing.");

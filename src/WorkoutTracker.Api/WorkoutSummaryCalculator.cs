@@ -77,7 +77,7 @@ internal static class WorkoutSummaryCalculator
     internal static bool TryParseWeight(string? value, out decimal weight) =>
         decimal.TryParse(
             value,
-            NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite,
+            NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite,
             CultureInfo.InvariantCulture,
             out weight);
 }
