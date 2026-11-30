@@ -13,6 +13,7 @@ The draft is scoped to the browser profile under the single-user model described
 ## Saving Changes
 
 - Persist input and committed order changes automatically; provide an accessible status/error region. A failed write immediately warns that progress may not survive refresh and exposes Retry. Keep entered values visible; only indicate saved after a successful write.
+- After a successful save, show "This workout's progress is saved in this browser." centered directly beneath the Save Workout and Cancel buttons. Use smaller, secondary text so it does not compete with the workout controls. Save failures and other actionable statuses must not inherit this subdued success styling.
 - Preserve the last valid saved weight when a number input contains an incomplete value; warn that the visible value is unsaved and prevent completion until it is corrected.
 - Ensure input bursts do not defer saving indefinitely and satisfy PF-002. Cancelling an in-progress order edit restores the last committed order; selecting Done persists the new order.
 

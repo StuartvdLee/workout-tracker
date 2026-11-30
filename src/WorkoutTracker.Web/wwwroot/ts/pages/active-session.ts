@@ -177,7 +177,7 @@ export async function render(container: HTMLElement): Promise<void> {
         return;
       }
       retry.disabled = true;
-      status.textContent = "Checking completion...";
+      setDraftStatus(status, "Checking completion...");
       error.textContent = "";
       try {
         const response = await fetch(`/api/workouts/${pending.workoutId}/sessions`, {
@@ -193,24 +193,24 @@ export async function render(container: HTMLElement): Promise<void> {
             removeDraft();
             navigate(`/history/session?id=${encodeURIComponent(data.workoutSessionId)}`);
           } catch {
-            status.textContent = "Workout completed, but its saved draft could not be removed. Retry cleanup.";
+            setDraftStatus(status, "Workout completed, but its saved draft could not be removed. Retry cleanup.");
           }
         } else if ((response.status === 400 || response.status === 404) && data.safeToEdit === true) {
           try {
             writeDraft({ ...pending, completion: null });
             error.textContent = data.error ?? "Completion was rejected.";
-            status.textContent = "The rejected attempt is safely blocked. You can edit or discard the workout.";
+            setDraftStatus(status, "The rejected attempt is safely blocked. You can edit or discard the workout.");
             retry.textContent = "Edit workout";
             readyToEdit = true;
           } catch {
-            status.textContent = "The rejection was confirmed, but the draft could not be updated. Retry.";
+            setDraftStatus(status, "The rejection was confirmed, but the draft could not be updated. Retry.");
           }
         } else {
-          status.textContent = response.status === 400
+          setDraftStatus(status, response.status === 400
             ? "Completion was rejected, but an earlier attempt may still be in flight. Your saved progress remains locked."
             : response.status === 409 || response.status === 410
             ? "This completion cannot be retried as a new workout. Your saved progress remains intact."
-            : "Completion may have succeeded. Retry to check its result.";
+            : "Completion may have succeeded. Retry to check its result.");
           error.textContent = data.error ?? "The completion could not be confirmed.";
           if (response.status === 410) offerDeletedCleanup(error);
           if (response.status === 409 && typeof data.workoutSessionId === "string" && data.workoutSessionId.length > 0) {
@@ -222,7 +222,7 @@ export async function render(container: HTMLElement): Promise<void> {
           }
         }
       } catch {
-        if (generation === renderGeneration) status.textContent = "Completion may have succeeded. Retry to check its result.";
+        if (generation === renderGeneration) setDraftStatus(status, "Completion may have succeeded. Retry to check its result.");
       } finally {
         if (generation === renderGeneration) retry.disabled = false;
       }
@@ -239,12 +239,12 @@ export async function render(container: HTMLElement): Promise<void> {
           <div class="active-session__exercises" id="session-exercises" role="form" aria-label="Log workout exercises"></div>
           <div class="active-session__error" id="session-error" role="alert" aria-live="polite"></div>
           <div class="active-session__api-error" id="session-api-error" role="alert" aria-live="polite"></div>
-          <div id="draft-status" role="status" aria-live="polite"></div>
           <button class="active-session__cancel-btn" type="button" id="draft-retry" style="display:none;">Retry saving progress</button>
           <div class="active-session__actions">
             <button class="active-session__save-btn" type="button" id="session-save">Save Workout</button>
             <button class="active-session__cancel-btn" type="button" id="session-cancel">Cancel</button>
           </div>
+          <div class="active-session__draft-status" id="draft-status" role="status" aria-live="polite"></div>
         </div>
         <div class="active-session__order-rail">
           <button class="active-session__edit-order-btn" type="button" id="session-edit-order" aria-label="Edit order" title="Edit order" style="display:none;">
@@ -430,18 +430,24 @@ function saveDraft(): boolean {
   try {
     writeDraft(updated);
     draft = updated;
-    if (status) status.textContent = hasIncompleteWeight
-      ? "Progress saved on this browser. An incomplete weight entry is not saved; finish or clear it before leaving."
-      : "Progress saved on this browser.";
+    setDraftStatus(status, hasIncompleteWeight
+      ? "This workout's progress is saved in this browser. An incomplete weight entry is not saved; finish or clear it before leaving."
+      : "This workout's progress is saved in this browser.", true);
     if (retry) retry.style.display = "none";
     return true;
   } catch {
-    if (status) status.textContent = hasIncompleteWeight
+    setDraftStatus(status, hasIncompleteWeight
       ? "Progress could not be saved and may be lost on refresh. The incomplete weight entry is also not saved."
-      : "Progress could not be saved and may be lost on refresh.";
+      : "Progress could not be saved and may be lost on refresh.");
     if (retry) retry.style.display = "";
     return false;
   }
+}
+
+function setDraftStatus(status: HTMLElement | null, message: string, saved = false): void {
+  if (!status) return;
+  status.textContent = message;
+  status.classList.toggle("active-session__draft-status--saved", saved);
 }
 
 function refreshWeightWarnings(): boolean {
@@ -1245,7 +1251,7 @@ async function handleSave(overallEffort: number | null): Promise<void> {
           draft = editable;
           enableEditing();
           const status = document.getElementById("draft-status");
-          if (status) status.textContent = "The rejected attempt is safely blocked. You can edit or discard the workout.";
+          setDraftStatus(status, "The rejected attempt is safely blocked. You can edit or discard the workout.");
         } catch {
           showPendingCompletion("The rejection was confirmed, but the draft could not be updated. Retry.");
         }
@@ -1277,7 +1283,7 @@ async function handleSave(overallEffort: number | null): Promise<void> {
 
 function showPendingCompletion(message: string): void {
   const status = document.getElementById("draft-status");
-  if (status) status.textContent = message;
+  setDraftStatus(status, message);
   const retry = document.getElementById("draft-retry") as HTMLButtonElement | null;
   if (retry) {
     retry.style.display = "";

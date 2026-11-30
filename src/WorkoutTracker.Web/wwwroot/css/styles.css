@@ -1845,6 +1845,16 @@ body.is-dragging .workout-selected__drag-handle {
   margin-top: var(--spacing-lg);
 }
 
+.active-session__draft-status {
+  margin-top: var(--spacing-sm);
+  text-align: center;
+}
+
+.active-session__draft-status--saved {
+  color: var(--color-text-light);
+  font-size: var(--font-size-sm);
+}
+
 .active-session__save-btn {
   flex: 1;
   min-height: var(--min-touch-target);
