@@ -39,6 +39,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Install Aspire CLI
+        run: |
+          dotnet tool install --tool-path "$RUNNER_TEMP/aspire-cli" Aspire.Cli --version 17.0.0
+          echo "$RUNNER_TEMP/aspire-cli" >> "$GITHUB_PATH"
+
       # Node.js is required by the MSBuild TypeScript build target in WorkoutTracker.Web
       - name: Set up Node.js
         uses: actions/setup-node@v7.1.0
