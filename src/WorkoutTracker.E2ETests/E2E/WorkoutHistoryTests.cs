@@ -13,18 +13,20 @@ public class WorkoutHistoryTests
 {
     private readonly WebAppFixture _webApp;
     private readonly PlaywrightFixture _playwright;
+    private readonly ITestOutputHelper _output;
 
-    public WorkoutHistoryTests(WebAppFixture webApp, PlaywrightFixture playwright)
+    public WorkoutHistoryTests(WebAppFixture webApp, PlaywrightFixture playwright, ITestOutputHelper output)
     {
         _webApp = webApp;
         _playwright = playwright;
+        _output = output;
     }
 
-    private async Task<IPage> CreatePageAsync()
+    private async Task<IPage> CreatePageAsync(IBrowser? browser = null)
     {
         WebAppFixture.ResetExercises();
         WebAppFixture.ResetWorkouts();
-        var page = await _playwright.Browser.NewPageAsync(new BrowserNewPageOptions
+        var page = await (browser ?? _playwright.Browser).NewPageAsync(new BrowserNewPageOptions
         {
             ViewportSize = new ViewportSize { Width = 1024, Height = 768 },
         });
@@ -218,6 +220,61 @@ public class WorkoutHistoryTests
         }
         finally
         {
+            await page.CloseAsync();
+        }
+    }
+
+    [Fact]
+    public async Task SessionDetailPage_ShowsPrBadgesAcrossMixedExerciseStates()
+    {
+        var page = await CreatePageAsync();
+        var sessionId = Guid.NewGuid();
+        try
+        {
+            await StubSessionDetailAsync(
+                page,
+                sessionId,
+                ["Bench Press", "Squat", "Deadlift", "Curl"],
+                [true, true, false, false],
+                exerciseRecordStatuses: ["record", "record", "not-record", "unavailable"]);
+            await page.GotoAsync($"{_webApp.BaseUrl}/history/session?id={sessionId}");
+            await page.WaitForSelectorAsync(".session-detail__table");
+
+            var rows = page.Locator(".session-detail__row");
+            await Expect(rows).ToHaveCountAsync(4);
+            await Expect(rows.Nth(0).Locator(".session-detail__exercise-record")).ToHaveTextAsync("🏆");
+            await Expect(rows.Nth(1).Locator(".session-detail__exercise-record")).ToHaveTextAsync("🏆");
+            await Expect(rows.Nth(2).Locator(".session-detail__exercise-record")).ToHaveCountAsync(0);
+            await Expect(rows.Nth(3).Locator(".session-detail__exercise-record")).ToHaveCountAsync(0);
+        }
+        finally
+        {
+            await page.UnrouteAsync($"**/api/sessions/{sessionId}");
+            await page.CloseAsync();
+        }
+    }
+
+    [Fact]
+    public async Task SessionDetailPage_PendingExerciseRecordDoesNotCelebrate()
+    {
+        var page = await CreatePageAsync();
+        var sessionId = Guid.NewGuid();
+        try
+        {
+            await StubSessionDetailAsync(
+                page,
+                sessionId,
+                ["Bench Press"],
+                exerciseRecordStatus: "unavailable");
+            await page.GotoAsync($"{_webApp.BaseUrl}/history/session?id={sessionId}");
+            await page.WaitForSelectorAsync(".session-detail__table");
+
+            await Expect(page.Locator(".session-detail__exercise-record")).ToHaveCountAsync(0);
+            await Expect(page.Locator(".session-detail__confetti")).ToHaveCountAsync(0);
+        }
+        finally
+        {
+            await page.UnrouteAsync($"**/api/sessions/{sessionId}");
             await page.CloseAsync();
         }
     }
@@ -1403,14 +1460,28 @@ public class WorkoutHistoryTests
     private static async Task StubSessionDetailAsync(
         IPage page,
         Guid sessionId,
-        IReadOnlyList<string> exerciseNames)
+        string[] exerciseNames,
+        bool[]? isRecordWeights = null,
+        bool exercisePersonalRecord = false,
+        string exerciseRecordStatus = "not-record",
+        string[]? exerciseRecordStatuses = null,
+        bool shareExerciseId = false,
+        bool workoutTotalRecord = false)
     {
         var exercises = exerciseNames.Select((name, index) => new
         {
             loggedExerciseId = Guid.NewGuid(),
-            exerciseId = Guid.NewGuid(),
+            exerciseId = shareExerciseId ? Guid.Parse("a2000000-0000-0000-0000-000000000001") : Guid.NewGuid(),
             exerciseName = name,
             loggedWeight = $"{50 + index}",
+            isRecordWeight = isRecordWeights is not null && index < isRecordWeights.Length && isRecordWeights[index],
+            exerciseRecord = new
+            {
+                status = exercisePersonalRecord ? "record" : exerciseRecordStatuses is not null && index < exerciseRecordStatuses.Length
+                    ? exerciseRecordStatuses[index]
+                    : exerciseRecordStatus,
+                weight = exercisePersonalRecord ? 50 + exerciseNames.Length - 1 : (int?)null,
+            },
             effort = (index % 10) + 1,
             previousWeight = $"{45 + index}",
             previousSets = 3,
@@ -1426,6 +1497,19 @@ public class WorkoutHistoryTests
             overallEffort = 7,
             previousOverallEffort = 6,
             exercises,
+            summary = new
+            {
+                exerciseCount = exerciseNames.Length,
+                completedSets = 3,
+                totalReps = exerciseNames.Length * 30,
+                totalWeightMoved = 300,
+                weightStatus = "complete",
+                workoutTotalRecord = new
+                {
+                    status = workoutTotalRecord ? "record" : "not-record",
+                    weight = workoutTotalRecord ? 300 : (int?)null,
+                },
+            },
         });
 
         await page.RouteAsync($"**/api/sessions/{sessionId}", async route =>
@@ -1635,6 +1719,262 @@ public class WorkoutHistoryTests
         }
         finally
         {
+            await page.CloseAsync();
+        }
+    }
+
+    [Fact]
+    public async Task SessionDetailPage_ShowsPrBadgeOnlyBesideRecordWeightRows()
+    {
+        var page = await CreatePageAsync();
+        var sessionId = Guid.NewGuid();
+        try
+        {
+            await StubSessionDetailAsync(
+                page,
+                sessionId,
+                ["Bench Press", "Bench Press"],
+                [false, true],
+                exercisePersonalRecord: true,
+                shareExerciseId: true);
+            await page.GotoAsync($"{_webApp.BaseUrl}/history/session?id={sessionId}");
+            await page.WaitForSelectorAsync(".session-detail__table");
+
+            var rows = page.Locator(".session-detail__row");
+            await Expect(rows).ToHaveCountAsync(2);
+            await Expect(rows.Nth(0).Locator(".session-detail__exercise-record")).ToHaveCountAsync(0);
+            var trophy = rows.Nth(1).GetByRole(AriaRole.Img, new() { Name = "Personal record", Exact = true });
+            await Expect(trophy).ToHaveTextAsync("🏆");
+            await Expect(trophy).ToHaveAttributeAsync("title", "Personal record");
+            await Expect(rows.Nth(0).Locator(".session-detail__cell").Nth(1)).ToContainTextAsync("50");
+            await Expect(rows.Nth(1).Locator(".session-detail__cell").Nth(1)).ToContainTextAsync("51");
+        }
+        finally
+        {
+            await page.UnrouteAsync($"**/api/sessions/{sessionId}");
+            await page.CloseAsync();
+        }
+    }
+
+    [Fact]
+    public async Task SessionDetailPage_KeepsMarkupLikeExerciseNamesAsAccessibleText()
+    {
+        var page = await CreatePageAsync();
+        var sessionId = Guid.NewGuid();
+        const string exerciseName = "<img src=x onerror=\"window.__injected=true\">";
+        try
+        {
+            await StubSessionDetailAsync(
+                page,
+                sessionId,
+                [exerciseName],
+                [true],
+                exercisePersonalRecord: true);
+            await page.GotoAsync($"{_webApp.BaseUrl}/history/session?id={sessionId}");
+            await page.WaitForSelectorAsync(".session-detail__table");
+
+            var exerciseCell = page.Locator(".session-detail__cell--exercise");
+            await Expect(exerciseCell).ToHaveTextAsync(exerciseName);
+            await Expect(page.Locator(".session-detail__exercise-record")).ToHaveTextAsync("🏆");
+            Assert.Equal(0, await page.Locator(".session-detail__cell--exercise img").CountAsync());
+            Assert.False(await page.EvaluateAsync<bool>("() => window.__injected === true"));
+        }
+        finally
+        {
+            await page.UnrouteAsync($"**/api/sessions/{sessionId}");
+            await page.CloseAsync();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SessionDetailPage_ReplaysConfettiAndHonorsReducedMotion(bool useWebKit)
+    {
+        IBrowser? webKitBrowser = null;
+        IPage? page = null;
+        var sessionId = Guid.NewGuid();
+        try
+        {
+            if (useWebKit)
+                webKitBrowser = await _playwright.Playwright.Webkit.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+            page = await CreatePageAsync(webKitBrowser);
+            await StubSessionDetailAsync(
+                page,
+                sessionId,
+                ["Bench Press"],
+                [true],
+                exercisePersonalRecord: true);
+            await page.GotoAsync($"{_webApp.BaseUrl}/history/session?id={sessionId}");
+            var overlay = page.Locator(".session-detail__confetti");
+            await Expect(overlay).ToHaveCountAsync(1);
+            await Expect(overlay).ToHaveAttributeAsync("aria-hidden", "true");
+            Assert.Equal("none", await overlay.EvaluateAsync<string>("element => getComputedStyle(element).pointerEvents"));
+            Assert.Equal(0, await overlay.Locator("a, button, input, [tabindex]").CountAsync());
+            Assert.True(await overlay.Locator(".session-detail__confetti-piece").CountAsync() >= 150);
+            Assert.True(await overlay.EvaluateAsync<bool>("""
+                overlay => {
+                    const pieces = [...overlay.querySelectorAll(".session-detail__confetti-piece")];
+                    const animations = pieces.flatMap(piece => piece.getAnimations());
+                    animations.forEach(animation => {
+                        animation.pause();
+                        animation.currentTime = 0;
+                    });
+                    const sameOrigin = pieces.every(piece => {
+                        const start = piece.getBoundingClientRect();
+                        return Math.abs(start.left - window.innerWidth / 2) < 1
+                            && start.top >= window.innerHeight - 20;
+                    });
+                    animations.forEach(animation => { animation.currentTime = 1000; });
+                    const positions = pieces.map(piece => piece.getBoundingClientRect().left);
+                    const wideSpread = positions.some(x => x >= 0 && x < window.innerWidth * 0.15)
+                        && positions.some(x => x > window.innerWidth * 0.85 && x <= window.innerWidth);
+                    const piece = pieces[2];
+                    const animation = piece.getAnimations().find(item => item.animationName === "session-detail-confetti-burst");
+                    const spin = piece.getAnimations().find(item => item.animationName === "session-detail-confetti-spin");
+                    if (!animation || !spin) return false;
+                    animation.currentTime = 0;
+                    spin.currentTime = 0;
+                    const start = piece.getBoundingClientRect();
+                    animation.currentTime = 900;
+                    spin.currentTime = 900;
+                    const rising = piece.getBoundingClientRect();
+                    const rotationBefore = new DOMMatrixReadOnly(getComputedStyle(piece).transform);
+                    spin.currentTime = 1100;
+                    const rotationAfter = new DOMMatrixReadOnly(getComputedStyle(piece).transform);
+                    animation.currentTime = 1250;
+                    spin.currentTime = 1250;
+                    const fallStart = piece.getBoundingClientRect();
+                    animation.currentTime = 1600;
+                    spin.currentTime = 1600;
+                    const fallMiddle = piece.getBoundingClientRect();
+                    animation.currentTime = 1950;
+                    spin.currentTime = 1950;
+                    const fallEnd = piece.getBoundingClientRect();
+                    return sameOrigin && wideSpread
+                        && start.top >= window.innerHeight - 20
+                        && rising.top < start.top - window.innerHeight * 0.2
+                        && Math.hypot(rotationAfter.a - rotationBefore.a, rotationAfter.b - rotationBefore.b) > 0.1
+                        && fallMiddle.top > fallStart.top
+                        && fallEnd.top - fallMiddle.top > fallMiddle.top - fallStart.top;
+                }
+                """));
+            await Expect(page.GetByRole(AriaRole.Img, new() { Name = "Personal record", Exact = true })).ToHaveTextAsync("🏆");
+            await Expect(overlay).ToHaveCountAsync(0, new() { Timeout = 5_000 });
+
+            await page.ReloadAsync();
+            await Expect(page.Locator(".session-detail__confetti")).ToHaveCountAsync(1);
+
+            await page.EmulateMediaAsync(new PageEmulateMediaOptions
+            {
+                ReducedMotion = ReducedMotion.Reduce,
+            });
+            await page.ReloadAsync();
+            await Expect(page.GetByRole(AriaRole.Img, new() { Name = "Personal record", Exact = true })).ToHaveTextAsync("🏆");
+            await Expect(page.Locator(".session-detail__confetti")).ToHaveCountAsync(0);
+        }
+        finally
+        {
+            if (page is not null)
+            {
+                await page.UnrouteAsync($"**/api/sessions/{sessionId}");
+                await page.CloseAsync();
+            }
+            if (webKitBrowser is not null)
+                await webKitBrowser.CloseAsync();
+        }
+    }
+
+    [Fact]
+    public async Task SessionDetailPage_RemainsResponsiveAcrossOneThousandSessionHistory()
+    {
+        var page = await CreatePageAsync();
+        try
+        {
+            var (workoutId, exerciseIds) = await CreateWorkoutViaApiAsync(page, "Performance Workout", "Performance Press");
+            string? latestSessionId = null;
+            for (var index = 1; index <= 1_000; index++)
+            {
+                var response = await page.APIRequest.PostAsync($"{_webApp.BaseUrl}/api/workouts/{workoutId}/sessions", new()
+                {
+                    DataObject = new
+                    {
+                        sets = 3,
+                        loggedExercises = new[]
+                        {
+                            new
+                            {
+                                exerciseId = exerciseIds[0],
+                                loggedReps = 10,
+                                loggedWeight = index.ToString(CultureInfo.InvariantCulture),
+                                sequence = 0,
+                            },
+                        },
+                    },
+                });
+                Assert.True(response.Ok, $"Session {index} should be created.");
+                latestSessionId = (await response.JsonAsync())!.Value.GetProperty("workoutSessionId").GetString();
+            }
+
+            Assert.NotNull(latestSessionId);
+            var expectedDetailUrl = $"{_webApp.BaseUrl}/api/sessions/{latestSessionId}";
+            var detailRequestCount = 0;
+            EventHandler<IRequest> requestHandler = (_, request) =>
+            {
+                if (string.Equals(request.Url, expectedDetailUrl, StringComparison.Ordinal))
+                    Interlocked.Increment(ref detailRequestCount);
+            };
+            page.Request += requestHandler;
+            var timings = new double[100];
+            for (var index = 0; index < timings.Length; index++)
+            {
+                var startedAt = Stopwatch.GetTimestamp();
+                await page.GotoAsync($"{_webApp.BaseUrl}/history/session?id={latestSessionId}");
+                await page.Locator(".session-detail__exercise-record").WaitForAsync();
+                timings[index] = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
+            }
+            page.Request -= requestHandler;
+
+            Array.Sort(timings);
+            var p50 = timings[timings.Length / 2];
+            var p95 = timings[(int)Math.Ceiling(timings.Length * 0.95) - 1];
+            _output.WriteLine(
+                "100 detail visits over 1,000 sessions: p50={0:F1} ms, p95={1:F1} ms, detail requests={2}.",
+                p50,
+                p95,
+                detailRequestCount);
+            Assert.True(p95 < 1_000, $"95th percentile detail availability was {p95:F1} ms.");
+            Assert.Equal(timings.Length, detailRequestCount);
+        }
+        finally
+        {
+            await page.CloseAsync();
+        }
+    }
+
+    [Fact]
+    public async Task SessionDetailPage_WorkoutTotalRecordAloneDoesNotCelebrateExercisePr()
+    {
+        var page = await CreatePageAsync();
+        var sessionId = Guid.NewGuid();
+        try
+        {
+            await StubSessionDetailAsync(
+                page,
+                sessionId,
+                ["Bench Press"],
+                [false],
+                workoutTotalRecord: true);
+            await page.GotoAsync($"{_webApp.BaseUrl}/history/session?id={sessionId}");
+            await page.WaitForSelectorAsync(".session-detail__table");
+
+            await Expect(page.Locator(".session-detail__summary")).ToContainTextAsync("New workout total record");
+            await Expect(page.Locator(".session-detail__exercise-record")).ToHaveCountAsync(0);
+            await Expect(page.Locator(".session-detail__confetti")).ToHaveCountAsync(0);
+        }
+        finally
+        {
+            await page.UnrouteAsync($"**/api/sessions/{sessionId}");
             await page.CloseAsync();
         }
     }

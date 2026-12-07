@@ -1224,17 +1224,23 @@ public class WebAppFixture : WebApplicationFactory<Program>
                 var ex = exerciseSnapshot.FirstOrDefault(e =>
                     string.Equals(e.ExerciseId, le.ExerciseId, StringComparison.OrdinalIgnoreCase));
                 previousExercises.TryGetValue(le.ExerciseId, out var prior);
+                var exerciseRecord = CalculateMockExerciseRecord(le.ExerciseId, session, earlierExerciseSessions);
+                var isRecordWeight = exerciseRecord.Status == "record" &&
+                    exerciseRecord.Weight is { } recordWeight &&
+                    TryParseMockWeight(le.LoggedWeight, out var loggedWeight) &&
+                    loggedWeight == recordWeight;
                 return new
                 {
                     le.LoggedExerciseId,
                     le.ExerciseId,
                     ExerciseName = ex?.Name ?? "",
                     le.LoggedWeight,
+                    IsRecordWeight = isRecordWeight,
                     le.Effort,
                     PreviousWeight = prior?.LoggedWeight,
                     PreviousEffort = prior?.Effort,
                     PreviousSets = prior?.Sets,
-                    ExerciseRecord = CalculateMockExerciseRecord(le.ExerciseId, session, earlierExerciseSessions),
+                    ExerciseRecord = exerciseRecord,
                 };
             }).ToList(),
             Summary = new
@@ -1257,7 +1263,7 @@ public class WebAppFixture : WebApplicationFactory<Program>
                (candidate.CompletedAt == current.CompletedAt && candidateId.CompareTo(currentId) < 0);
     }
 
-    private static object CalculateMockExerciseRecord(
+    private static MockRecordState CalculateMockExerciseRecord(
         string exerciseId,
         MockWorkoutSession current,
         IEnumerable<MockWorkoutSession> priorSessions)
@@ -1276,7 +1282,7 @@ public class WebAppFixture : WebApplicationFactory<Program>
             : priorMaximum is null || currentContribution.Maximum > priorMaximum
                 ? "record"
                 : "not-record";
-        return new { Status = status, Weight = currentContribution.Maximum };
+        return new MockRecordState(status, currentContribution.Maximum);
     }
 
     private static (decimal? Maximum, bool Malformed) GetMockExerciseContribution(
@@ -1377,6 +1383,8 @@ public class WebAppFixture : WebApplicationFactory<Program>
         int? Sequence,
         int? Sets,
         DateTime CompletedAt);
+
+    private sealed record MockRecordState(string Status, decimal? Weight);
 
     private sealed class ExerciseRequest
     {

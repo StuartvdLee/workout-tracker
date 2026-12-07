@@ -3,9 +3,33 @@ using System.Globalization;
 namespace WorkoutTracker.Api;
 
 internal sealed record WorkoutRecordResult(string Status, decimal? Weight);
+internal sealed record ExerciseRecordHistoryState(decimal? MaximumWeight, int MalformedCount);
+internal sealed record ExerciseRecordHistoryStep(WorkoutRecordResult Result, ExerciseRecordHistoryState NextState);
 
 internal static class WorkoutRecordCalculator
 {
+    internal static ExerciseRecordHistoryStep ClassifyNextExerciseRecord(
+        decimal? currentMaximum,
+        bool hasMalformedWeight,
+        ExerciseRecordHistoryState priorState)
+    {
+        var result = CalculateExerciseRecord(
+            currentMaximum,
+            hasMalformedWeight,
+            priorState.MaximumWeight,
+            priorState.MalformedCount);
+        var nextMaximum = currentMaximum is null
+            ? priorState.MaximumWeight
+            : priorState.MaximumWeight is null
+                ? currentMaximum
+                : Math.Max(priorState.MaximumWeight.Value, currentMaximum.Value);
+        return new ExerciseRecordHistoryStep(
+            result,
+            new ExerciseRecordHistoryState(
+                nextMaximum,
+                priorState.MalformedCount + (hasMalformedWeight ? 1 : 0)));
+    }
+
     internal static WorkoutRecordResult CalculateExerciseRecord(
         string? currentWeight,
         decimal? priorMaximum,

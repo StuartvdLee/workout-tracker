@@ -17,6 +17,10 @@ builder.AddServiceDefaults();
 
 builder.AddNpgsqlDbContext<WorkoutTrackerDbContext>("workout-tracker-db",
     configureDbContextOptions: options => options.UseSnakeCaseNamingConvention());
+if (!builder.Environment.IsEnvironment("Test"))
+{
+    builder.Services.AddHostedService<ExerciseRecordReclassificationWorker>();
+}
 
 var app = builder.Build();
 
@@ -936,6 +940,9 @@ app.MapPost("/api/workouts/{workoutId:guid}/sessions", async (Guid workoutId, Ht
     db.Entry(session).Property<DateTime>("CompletedAt").CurrentValue =
         await db.Database.SqlQuery<DateTime>($"SELECT clock_timestamp() AS \"Value\"").SingleAsync();
     await WorkoutRecordFactManager.BuildSessionFactsAsync(db, session);
+    await WorkoutRecordFactManager.EnqueuePendingReclassificationAsync(
+        db,
+        session.LoggedExercises.Select(exercise => exercise.ExerciseId));
     if (fingerprint is not null)
         db.WorkoutCompletionReceipts.Add(new WorkoutCompletionReceipt
         {
@@ -1268,8 +1275,9 @@ app.MapPut("/api/sessions/{sessionId:guid}", async (Guid sessionId, HttpContext 
         }
 
         var affectedFacts = await WorkoutRecordFactManager.RefreshSessionContributionsAsync(db, currentSession);
+        await WorkoutRecordFactManager.EnqueueReclassificationAsync(db, affectedFacts.ExerciseIds);
         await db.SaveChangesAsync();
-        await WorkoutRecordFactManager.RebuildHeadsAsync(db, affectedFacts.ExerciseIds, [affectedFacts.PlannedWorkoutId]);
+        await WorkoutRecordFactManager.RebuildHeadsAsync(db, [], [affectedFacts.PlannedWorkoutId]);
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
         return null;
@@ -1311,8 +1319,9 @@ app.MapDelete("/api/sessions/{sessionId:guid}", async (Guid sessionId, WorkoutTr
 
         var affectedFacts = await WorkoutRecordFactManager.RemoveSessionContributionsAsync(db, session);
         db.WorkoutSessions.Remove(session);
+        await WorkoutRecordFactManager.EnqueueReclassificationAsync(db, affectedFacts.ExerciseIds);
         await db.SaveChangesAsync();
-        await WorkoutRecordFactManager.RebuildHeadsAsync(db, affectedFacts.ExerciseIds, [affectedFacts.PlannedWorkoutId]);
+        await WorkoutRecordFactManager.RebuildHeadsAsync(db, [], [affectedFacts.PlannedWorkoutId]);
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
         return Results.NoContent();
@@ -1488,6 +1497,9 @@ internal static class SessionDetailResponseBuilder
                 ExerciseId = (Guid?)projection.ExerciseId,
                 projection.RecordStatus,
                 Weight = projection.RecordWeight,
+                IsPending = !db.ExerciseRecordReconciliationStates
+                    .Any(state => state.Id == 1 && state.IsInitialScanComplete) ||
+                    db.ExerciseRecordReclassificationJobs.Any(job => job.ExerciseId == projection.ExerciseId),
                 IsWorkoutTotal = false,
             })
             .Concat(db.WorkoutTotalRecordProjections
@@ -1498,6 +1510,7 @@ internal static class SessionDetailResponseBuilder
                     ExerciseId = (Guid?)null,
                     projection.RecordStatus,
                     Weight = projection.RecordTotalWeight,
+                    IsPending = false,
                     IsWorkoutTotal = true,
                 }))
             .ToListAsync();
@@ -1551,6 +1564,15 @@ internal static class SessionDetailResponseBuilder
             {
                 // Single-user app: no cross-user access control needed (consistent with features 008 and 013)
                 previousExercises.TryGetValue(le.ExerciseId, out var prior);
+                exerciseRecordProjections.TryGetValue(le.ExerciseId, out var projection);
+                var exerciseRecordStatus = projection is null || projection.IsPending
+                    ? "unavailable"
+                    : projection.RecordStatus;
+                var isRecordWeight =
+                    exerciseRecordStatus == "record" &&
+                    projection?.Weight is { } recordWeight &&
+                    WorkoutSummaryCalculator.TryParseWeight(le.LoggedWeight, out var loggedWeight) &&
+                    loggedWeight == recordWeight;
                 return new
                 {
                     le.LoggedExerciseId,
@@ -1561,9 +1583,8 @@ internal static class SessionDetailResponseBuilder
                     PreviousWeight = prior?.LoggedWeight,
                     PreviousEffort = prior?.Effort,
                     PreviousSets = prior?.Sets,
-                    ExerciseRecord = exerciseRecordProjections.TryGetValue(le.ExerciseId, out var projection)
-                        ? new { Status = projection.RecordStatus, Weight = projection.Weight }
-                        : new { Status = "unavailable", Weight = (decimal?)null },
+                    IsRecordWeight = isRecordWeight,
+                    ExerciseRecord = new { Status = exerciseRecordStatus, Weight = projection?.Weight },
                 };
             }).ToList(),
             Summary = new

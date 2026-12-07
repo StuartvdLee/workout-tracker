@@ -12,6 +12,8 @@ interface SessionExerciseWithPrevious {
   readonly exerciseId: string;
   readonly exerciseName: string;
   readonly loggedWeight: string | null;
+  readonly isRecordWeight: boolean;
+  readonly exerciseRecord?: WorkoutRecordState;
   readonly effort: number | null;
   readonly previousWeight: string | null;
   readonly previousSets?: number | null;
@@ -153,7 +155,7 @@ async function loadSessionDetail(sessionId: string, isCompletionContext: boolean
       dateEl.textContent = formatDate(session.completedAt);
     }
     currentSession = session;
-    renderSessionContent(session, false);
+    renderSessionContent(session, false, true);
     if (isCompletionContext) {
       const completionEl = document.getElementById("session-detail-completion");
       if (completionEl) completionEl.textContent = "Workout completed. Here are your results.";
@@ -167,7 +169,11 @@ async function loadSessionDetail(sessionId: string, isCompletionContext: boolean
   }
 }
 
-function renderSessionContent(session: SessionDetailWithPrevious, editMode: boolean): void {
+function renderSessionContent(
+  session: SessionDetailWithPrevious,
+  editMode: boolean,
+  celebrateExerciseRecords = false,
+): void {
   const contentEl = document.getElementById("session-detail-content") as HTMLElement | null;
   if (!contentEl) return;
 
@@ -181,6 +187,12 @@ function renderSessionContent(session: SessionDetailWithPrevious, editMode: bool
   }
 
   originalEditSnapshot = null;
+  if (
+    celebrateExerciseRecords &&
+    session.exercises.some(exercise => exercise.exerciseRecord?.status === "record")
+  ) {
+    showExerciseRecordConfetti();
+  }
   void initChartSection(session, contentEl).catch(() => {
     // Chart loading is non-critical; keep the session details visible even if it fails.
   });
@@ -257,6 +269,9 @@ function renderDetailTable(session: SessionDetailWithPrevious): string {
       : session.exercises
           .map((ex) => {
             const weight = ex.loggedWeight !== null ? escapeHtml(ex.loggedWeight) : `<span class="session-detail__no-data">—</span>`;
+            const recordBadge = ex.isRecordWeight
+              ? `<span class="session-detail__exercise-record" role="img" aria-label="Personal record" title="Personal record">🏆</span>`
+              : "";
             const prevWeight = ex.previousWeight !== null ? escapeHtml(ex.previousWeight) : `<span class="session-detail__no-data">—</span>`;
             const sets = session.sets != null ? `${session.sets}` : `<span class="session-detail__no-data">—</span>`;
             const previousSets = ex.previousSets != null ? `${ex.previousSets}` : `<span class="session-detail__no-data">—</span>`;
@@ -268,7 +283,7 @@ function renderDetailTable(session: SessionDetailWithPrevious): string {
               <td class="session-detail__cell session-detail__cell--exercise" title="${escapeHtml(ex.exerciseName)}" aria-label="${escapeHtml(ex.exerciseName)}">
                 ${escapeHtml(ex.exerciseName)}
               </td>
-              <td class="session-detail__cell">${weight}</td>
+              <td class="session-detail__cell">${weight}${recordBadge}</td>
               <td class="session-detail__cell session-detail__cell--prev">${prevWeight}</td>
               <td class="session-detail__cell">${sets}</td>
               <td class="session-detail__cell session-detail__cell--prev">${previousSets}</td>
@@ -299,6 +314,30 @@ function renderDetailTable(session: SessionDetailWithPrevious): string {
       </table>
     </div>
     ${buildOverallEffortRow(session)}`;
+}
+
+function showExerciseRecordConfetti(): void {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+  const overlay = document.createElement("div");
+  overlay.className = "session-detail__confetti";
+  overlay.setAttribute("aria-hidden", "true");
+
+  for (let index = 0; index < 200; index++) {
+    const piece = document.createElement("span");
+    piece.className = `session-detail__confetti-piece session-detail__confetti-piece--${index % 4}`;
+    const drift = Math.random() * 120 - 60;
+    piece.style.setProperty("--confetti-drift", `${drift}vw`);
+    piece.style.setProperty("--confetti-end-drift", `${drift * 1.3}vw`);
+    piece.style.setProperty("--confetti-rise", `-${55 + Math.random() * 41}vh`);
+    piece.style.setProperty("--confetti-rotation", `${index % 2 === 0 ? 720 : -720}deg`);
+    piece.style.animationDelay = `${(index * 31) % 300}ms`;
+    piece.style.animationDuration = `${2_100 + ((index * 17) % 7) * 80}ms`;
+    overlay.append(piece);
+  }
+
+  document.body.append(overlay);
+  window.setTimeout(() => overlay.remove(), 3_000);
 }
 
 function renderEditTable(session: SessionDetailWithPrevious): string {
