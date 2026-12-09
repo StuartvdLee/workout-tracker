@@ -935,6 +935,8 @@ app.MapPost("/api/workouts/{workoutId:guid}/sessions", async (Guid workoutId, Ht
         });
     }
 
+    await db.Database.ExecuteSqlRawAsync(
+        "UPDATE workout_tracker.weekly_summary_revisions SET revision = revision + 1 WHERE id = 1");
     db.WorkoutSessions.Add(session);
     await WorkoutRecordFactManager.AcquireSessionLocksAsync(db, session);
     db.Entry(session).Property<DateTime>("CompletedAt").CurrentValue =
@@ -1234,6 +1236,8 @@ app.MapPut("/api/sessions/{sessionId:guid}", async (Guid sessionId, HttpContext 
     {
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlRawAsync(
+            "SELECT id FROM workout_tracker.weekly_summary_revisions WHERE id = 1 FOR UPDATE");
         var sessionToLock = await db.WorkoutSessions
             .Include(ws => ws.LoggedExercises)
             .FirstOrDefaultAsync(ws => ws.WorkoutSessionId == sessionId);
@@ -1276,6 +1280,8 @@ app.MapPut("/api/sessions/{sessionId:guid}", async (Guid sessionId, HttpContext 
 
         var affectedFacts = await WorkoutRecordFactManager.RefreshSessionContributionsAsync(db, currentSession);
         await WorkoutRecordFactManager.EnqueueReclassificationAsync(db, affectedFacts.ExerciseIds);
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE workout_tracker.weekly_summary_revisions SET revision = revision + 1 WHERE id = 1");
         await db.SaveChangesAsync();
         await WorkoutRecordFactManager.RebuildHeadsAsync(db, [], [affectedFacts.PlannedWorkoutId]);
         await db.SaveChangesAsync();
@@ -1297,6 +1303,8 @@ app.MapDelete("/api/sessions/{sessionId:guid}", async (Guid sessionId, WorkoutTr
     {
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlRawAsync(
+            "SELECT id FROM workout_tracker.weekly_summary_revisions WHERE id = 1 FOR UPDATE");
         var sessionToLock = await db.WorkoutSessions
             .Include(ws => ws.LoggedExercises)
             .FirstOrDefaultAsync(ws => ws.WorkoutSessionId == sessionId);
@@ -1320,6 +1328,8 @@ app.MapDelete("/api/sessions/{sessionId:guid}", async (Guid sessionId, WorkoutTr
         var affectedFacts = await WorkoutRecordFactManager.RemoveSessionContributionsAsync(db, session);
         db.WorkoutSessions.Remove(session);
         await WorkoutRecordFactManager.EnqueueReclassificationAsync(db, affectedFacts.ExerciseIds);
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE workout_tracker.weekly_summary_revisions SET revision = revision + 1 WHERE id = 1");
         await db.SaveChangesAsync();
         await WorkoutRecordFactManager.RebuildHeadsAsync(db, [], [affectedFacts.PlannedWorkoutId]);
         await db.SaveChangesAsync();
@@ -1328,6 +1338,7 @@ app.MapDelete("/api/sessions/{sessionId:guid}", async (Guid sessionId, WorkoutTr
     });
 });
 
+app.MapWeeklyWorkoutGoals();
 app.Run();
 
 // Expose Program class for WebApplicationFactory in tests

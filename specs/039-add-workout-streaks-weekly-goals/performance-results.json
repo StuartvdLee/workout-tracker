@@ -1,0 +1,1312 @@
+{
+  "surface": "home page before the weekly goal moved to its own page",
+  "note": "Historical baseline only; the dedicated weekly goal page has not been measured.",
+  "sessions": 1000,
+  "goalEvents": 260,
+  "loads": 100,
+  "p95Ms": 168.30000000074506,
+  "maxMs": 253.60000000149012,
+  "misses": 0,
+  "samples": [
+    {
+      "elapsedMs": 226.69999999925494,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        49.399999998509884,
+        72.59999999776483,
+        33.399999998509884,
+        33.599999997764826,
+        29.300000000745058,
+        6.399999998509884
+      ]
+    },
+    {
+      "elapsedMs": 168.30000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        38.30000000074506,
+        30.100000001490116,
+        29.899999998509884,
+        29.800000000745058,
+        31.800000000745058,
+        6.399999998509884
+      ]
+    },
+    {
+      "elapsedMs": 164.30000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        34,
+        28.800000000745058,
+        29.799999997019768,
+        34.5,
+        29.699999999254942,
+        5.799999997019768
+      ]
+    },
+    {
+      "elapsedMs": 166.39999999850988,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        31.300000000745058,
+        30.299999997019768,
+        29.199999999254942,
+        37.600000001490116,
+        30.099999997764826,
+        5.899999998509884
+      ]
+    },
+    {
+      "elapsedMs": 159.70000000298023,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        33.80000000074506,
+        29.800000000745058,
+        29.099999997764826,
+        30,
+        28.300000000745058,
+        6.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 159.09999999776483,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        31.199999999254942,
+        33.099999997764826,
+        28.100000001490116,
+        29.100000001490116,
+        29.599999997764826,
+        5.899999998509884
+      ]
+    },
+    {
+      "elapsedMs": 149.80000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        33.899999998509884,
+        30.5,
+        25.899999998509884,
+        25.899999998509884,
+        25.800000000745058,
+        5.599999997764826
+      ]
+    },
+    {
+      "elapsedMs": 145.5,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.699999999254942,
+        29.199999999254942,
+        27.300000000745058,
+        26.300000000745058,
+        26,
+        5.100000001490116
+      ]
+    },
+    {
+      "elapsedMs": 147,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.600000001490116,
+        26.899999998509884,
+        28.199999999254942,
+        25.800000000745058,
+        27.700000002980232,
+        5.600000001490116
+      ]
+    },
+    {
+      "elapsedMs": 138.80000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.5,
+        26.5,
+        26.299999997019768,
+        25.100000001490116,
+        25.399999998509884,
+        5
+      ]
+    },
+    {
+      "elapsedMs": 149.20000000298023,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.600000001490116,
+        26.200000002980232,
+        28.400000002235174,
+        27,
+        28.599999997764826,
+        6.199999999254942
+      ]
+    },
+    {
+      "elapsedMs": 155.69999999925494,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.100000001490116,
+        26.100000001490116,
+        25.099999997764826,
+        25,
+        43.19999999925494,
+        5.5
+      ]
+    },
+    {
+      "elapsedMs": 146.5,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        31.099999997764826,
+        28.5,
+        26.5,
+        27,
+        25.400000002235174,
+        5.5
+      ]
+    },
+    {
+      "elapsedMs": 146.80000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.700000002980232,
+        27.300000000745058,
+        27.200000002980232,
+        27.5,
+        28.400000002235174,
+        5
+      ]
+    },
+    {
+      "elapsedMs": 141.70000000298023,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.800000000745058,
+        25.800000000745058,
+        25.299999997019768,
+        26.600000001490116,
+        27.5,
+        5.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 145,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.799999997019768,
+        27.300000000745058,
+        26.300000000745058,
+        27.299999997019768,
+        27.5,
+        5.799999997019768
+      ]
+    },
+    {
+      "elapsedMs": 152,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        31.199999999254942,
+        28.599999997764826,
+        28.699999999254942,
+        28.700000002980232,
+        27.300000000745058,
+        5.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 152.69999999925494,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.700000002980232,
+        27.899999998509884,
+        29,
+        28.400000002235174,
+        28.699999999254942,
+        5.800000000745058
+      ]
+    },
+    {
+      "elapsedMs": 147.80000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        31.5,
+        26.299999997019768,
+        26.300000000745058,
+        26.600000001490116,
+        29.200000002980232,
+        5.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 153.5,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        34,
+        29.199999999254942,
+        27.100000001490116,
+        28.5,
+        27.200000002980232,
+        5.800000000745058
+      ]
+    },
+    {
+      "elapsedMs": 146.5,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.300000000745058,
+        26.199999999254942,
+        26.099999997764826,
+        27.800000000745058,
+        28.399999998509884,
+        5.5
+      ]
+    },
+    {
+      "elapsedMs": 141,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.800000000745058,
+        27,
+        25.600000001490116,
+        26,
+        25.199999999254942,
+        4.899999998509884
+      ]
+    },
+    {
+      "elapsedMs": 143.70000000298023,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.300000000745058,
+        26.099999997764826,
+        26.899999998509884,
+        26.599999997764826,
+        25.800000000745058,
+        5.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 149.10000000149012,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        36.5,
+        29.5,
+        25.800000000745058,
+        26.5,
+        24.599999997764826,
+        4.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 141.59999999776483,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.300000000745058,
+        27.399999998509884,
+        25.399999998509884,
+        26.899999998509884,
+        24.699999999254942,
+        5.199999999254942
+      ]
+    },
+    {
+      "elapsedMs": 134.20000000298023,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.800000000745058,
+        25.600000001490116,
+        24.599999997764826,
+        24.599999997764826,
+        24.100000001490116,
+        4.899999998509884
+      ]
+    },
+    {
+      "elapsedMs": 141.29999999701977,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.799999997019768,
+        27.099999997764826,
+        26.299999997019768,
+        26.099999997764826,
+        25.199999999254942,
+        4.899999998509884
+      ]
+    },
+    {
+      "elapsedMs": 136.59999999776483,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29,
+        25.900000002235174,
+        24.800000000745058,
+        24.600000001490116,
+        25.5,
+        5.199999999254942
+      ]
+    },
+    {
+      "elapsedMs": 151.59999999776483,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.600000001490116,
+        27.599999997764826,
+        30.600000001490116,
+        29.100000001490116,
+        27.5,
+        5.5
+      ]
+    },
+    {
+      "elapsedMs": 148.80000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.900000002235174,
+        25.399999998509884,
+        25.400000002235174,
+        29.5,
+        29.400000002235174,
+        5.400000002235174
+      ]
+    },
+    {
+      "elapsedMs": 136,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.400000002235174,
+        24.800000000745058,
+        26.300000000745058,
+        24.699999999254942,
+        24.300000000745058,
+        4.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 135.30000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29,
+        25.5,
+        25.100000001490116,
+        24.899999998509884,
+        24.100000001490116,
+        5
+      ]
+    },
+    {
+      "elapsedMs": 148.89999999850988,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.300000000745058,
+        26.699999999254942,
+        27.800000000745058,
+        27.5,
+        28.599999997764826,
+        5.199999999254942
+      ]
+    },
+    {
+      "elapsedMs": 140.10000000149012,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.799999997019768,
+        26,
+        24.699999999254942,
+        24.699999999254942,
+        26.899999998509884,
+        5.300000000745058
+      ]
+    },
+    {
+      "elapsedMs": 144.30000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        27.899999998509884,
+        25.600000001490116,
+        26.699999999254942,
+        26.699999999254942,
+        30.199999999254942,
+        5.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 170.19999999925494,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        36.5,
+        31.800000000745058,
+        28.799999997019768,
+        28.799999997019768,
+        34.19999999925494,
+        7.600000001490116
+      ]
+    },
+    {
+      "elapsedMs": 140,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.899999998509884,
+        26,
+        26.900000002235174,
+        24.800000000745058,
+        24.900000002235174,
+        4.800000000745058
+      ]
+    },
+    {
+      "elapsedMs": 140.80000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30,
+        26.599999997764826,
+        26.5,
+        25.5,
+        24.900000002235174,
+        4.899999998509884
+      ]
+    },
+    {
+      "elapsedMs": 139,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.900000002235174,
+        26.199999999254942,
+        27,
+        25.300000000745058,
+        25.300000000745058,
+        4.800000000745058
+      ]
+    },
+    {
+      "elapsedMs": 153.39999999850988,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.199999999254942,
+        25.299999997019768,
+        24.800000000745058,
+        28.800000000745058,
+        34.5,
+        8.600000001490116
+      ]
+    },
+    {
+      "elapsedMs": 237,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        78.80000000074506,
+        46.599999997764826,
+        30.199999999254942,
+        42.899999998509884,
+        29.5,
+        6.5
+      ]
+    },
+    {
+      "elapsedMs": 139.19999999925494,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.399999998509884,
+        25.400000002235174,
+        26.200000002980232,
+        25.399999998509884,
+        25.199999999254942,
+        4.800000000745058
+      ]
+    },
+    {
+      "elapsedMs": 150,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        31.900000002235174,
+        32.600000001490116,
+        27.100000001490116,
+        25.899999998509884,
+        25.699999999254942,
+        5
+      ]
+    },
+    {
+      "elapsedMs": 138.90000000223517,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.400000002235174,
+        26.100000001490116,
+        26.199999999254942,
+        24.699999999254942,
+        25.5,
+        5.199999999254942
+      ]
+    },
+    {
+      "elapsedMs": 136.59999999776483,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.899999998509884,
+        25.5,
+        26.399999998509884,
+        24.800000000745058,
+        24.5,
+        4.800000000745058
+      ]
+    },
+    {
+      "elapsedMs": 138.10000000149012,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.300000000745058,
+        24.899999998509884,
+        26.099999997764826,
+        25.099999997764826,
+        25.599999997764826,
+        5.099999997764826
+      ]
+    },
+    {
+      "elapsedMs": 145.5,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        27.900000002235174,
+        32.80000000074506,
+        27.900000002235174,
+        25,
+        25,
+        4.800000000745058
+      ]
+    },
+    {
+      "elapsedMs": 137.10000000149012,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.600000001490116,
+        25.899999998509884,
+        26,
+        24.800000000745058,
+        25.099999997764826,
+        5
+      ]
+    },
+    {
+      "elapsedMs": 144,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.700000002980232,
+        27.800000000745058,
+        26,
+        26.5,
+        26.100000001490116,
+        4.800000000745058
+      ]
+    },
+    {
+      "elapsedMs": 143,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.400000002235174,
+        29.300000000745058,
+        25.599999997764826,
+        24.5,
+        27,
+        5.300000000745058
+      ]
+    },
+    {
+      "elapsedMs": 137.5,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.200000002980232,
+        26.100000001490116,
+        25.199999999254942,
+        25.800000000745058,
+        24.800000000745058,
+        4.899999998509884
+      ]
+    },
+    {
+      "elapsedMs": 139.39999999850988,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.300000000745058,
+        24.800000000745058,
+        24.899999998509884,
+        27.699999999254942,
+        26.800000000745058,
+        4.899999998509884
+      ]
+    },
+    {
+      "elapsedMs": 135.5,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.899999998509884,
+        25.899999998509884,
+        24.5,
+        25.099999997764826,
+        24.299999997019768,
+        5.300000000745058
+      ]
+    },
+    {
+      "elapsedMs": 137,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        34.30000000074506,
+        24.800000000745058,
+        24.600000001490116,
+        24.700000002980232,
+        22.600000001490116,
+        4.600000001490116
+      ]
+    },
+    {
+      "elapsedMs": 149,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        33.600000001490116,
+        33.20000000298023,
+        26.899999998509884,
+        24.099999997764826,
+        24.400000002235174,
+        4.900000002235174
+      ]
+    },
+    {
+      "elapsedMs": 136.70000000298023,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.600000001490116,
+        26.199999999254942,
+        24.699999999254942,
+        24.700000002980232,
+        24.899999998509884,
+        4.599999997764826
+      ]
+    },
+    {
+      "elapsedMs": 136,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.300000000745058,
+        24.600000001490116,
+        24.699999999254942,
+        25.5,
+        24,
+        4.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 146.39999999850988,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28,
+        28.300000000745058,
+        29.600000001490116,
+        27.100000001490116,
+        26.100000001490116,
+        5.399999998509884
+      ]
+    },
+    {
+      "elapsedMs": 139.80000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        31.199999999254942,
+        26,
+        25.600000001490116,
+        25,
+        25.300000000745058,
+        4.900000002235174
+      ]
+    },
+    {
+      "elapsedMs": 133.89999999850988,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.900000002235174,
+        25.100000001490116,
+        24.399999998509884,
+        24.400000002235174,
+        24.800000000745058,
+        4.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 134.10000000149012,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.099999997764826,
+        25.099999997764826,
+        24.199999999254942,
+        24.599999997764826,
+        24.100000001490116,
+        5.100000001490116
+      ]
+    },
+    {
+      "elapsedMs": 134,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.200000002980232,
+        24.600000001490116,
+        24.699999999254942,
+        25,
+        24.099999997764826,
+        4.800000000745058
+      ]
+    },
+    {
+      "elapsedMs": 138.69999999925494,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.800000000745058,
+        25.600000001490116,
+        25.900000002235174,
+        24.299999997019768,
+        25.699999999254942,
+        4.800000000745058
+      ]
+    },
+    {
+      "elapsedMs": 141.20000000298023,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.400000002235174,
+        25.800000000745058,
+        26.899999998509884,
+        26,
+        26.099999997764826,
+        5.300000000745058
+      ]
+    },
+    {
+      "elapsedMs": 133.69999999925494,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.299999997019768,
+        24.899999998509884,
+        24.900000002235174,
+        24.199999999254942,
+        24.900000002235174,
+        4.700000002980232
+      ]
+    },
+    {
+      "elapsedMs": 140.09999999776483,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.200000002980232,
+        25.700000002980232,
+        24.800000000745058,
+        25.799999997019768,
+        26.800000000745058,
+        5
+      ]
+    },
+    {
+      "elapsedMs": 134.60000000149012,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.300000000745058,
+        25.300000000745058,
+        24.699999999254942,
+        24.5,
+        24.5,
+        4.899999998509884
+      ]
+    },
+    {
+      "elapsedMs": 135.39999999850988,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.800000000745058,
+        25.299999997019768,
+        25.300000000745058,
+        25.199999999254942,
+        24.399999998509884,
+        4.600000001490116
+      ]
+    },
+    {
+      "elapsedMs": 133.40000000223517,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29,
+        24.699999999254942,
+        24.400000002235174,
+        24.899999998509884,
+        23.699999999254942,
+        5.100000001490116
+      ]
+    },
+    {
+      "elapsedMs": 136.39999999850988,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.800000000745058,
+        25.799999997019768,
+        24.800000000745058,
+        25.900000002235174,
+        24.800000000745058,
+        4.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 134.69999999925494,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.5,
+        25,
+        25.099999997764826,
+        25.300000000745058,
+        24.5,
+        4.700000002980232
+      ]
+    },
+    {
+      "elapsedMs": 137.89999999850988,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.299999997019768,
+        25.399999998509884,
+        25.399999998509884,
+        27.300000000745058,
+        24.199999999254942,
+        4.800000000745058
+      ]
+    },
+    {
+      "elapsedMs": 143.60000000149012,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        31.300000000745058,
+        28.199999999254942,
+        27.400000002235174,
+        26,
+        24.300000000745058,
+        4.700000002980232
+      ]
+    },
+    {
+      "elapsedMs": 134.90000000223517,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.300000000745058,
+        25.300000000745058,
+        25,
+        24.900000002235174,
+        24.800000000745058,
+        4.900000002235174
+      ]
+    },
+    {
+      "elapsedMs": 133.19999999925494,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.899999998509884,
+        25.300000000745058,
+        24.5,
+        24.300000000745058,
+        23.600000001490116,
+        5.100000001490116
+      ]
+    },
+    {
+      "elapsedMs": 142.80000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.300000000745058,
+        25.300000000745058,
+        28.699999999254942,
+        25.699999999254942,
+        27.099999997764826,
+        5
+      ]
+    },
+    {
+      "elapsedMs": 139.60000000149012,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.900000002235174,
+        27.699999999254942,
+        27.900000002235174,
+        24.199999999254942,
+        24.800000000745058,
+        4.599999997764826
+      ]
+    },
+    {
+      "elapsedMs": 133.80000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.5,
+        24.800000000745058,
+        24.699999999254942,
+        24.800000000745058,
+        24.800000000745058,
+        4.600000001490116
+      ]
+    },
+    {
+      "elapsedMs": 132.80000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.5,
+        25.100000001490116,
+        24.400000002235174,
+        24.599999997764826,
+        23.699999999254942,
+        4.899999998509884
+      ]
+    },
+    {
+      "elapsedMs": 133.30000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.699999999254942,
+        25.099999997764826,
+        24.100000001490116,
+        24,
+        25,
+        5
+      ]
+    },
+    {
+      "elapsedMs": 132.80000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.300000000745058,
+        24.599999997764826,
+        24.300000000745058,
+        24.399999998509884,
+        24,
+        4.5
+      ]
+    },
+    {
+      "elapsedMs": 133.80000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.899999998509884,
+        24.300000000745058,
+        24.800000000745058,
+        24.899999998509884,
+        24.399999998509884,
+        4.799999997019768
+      ]
+    },
+    {
+      "elapsedMs": 135.60000000149012,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.899999998509884,
+        24.899999998509884,
+        25.300000000745058,
+        24.5,
+        24.599999997764826,
+        5.5
+      ]
+    },
+    {
+      "elapsedMs": 135.89999999850988,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.199999999254942,
+        25,
+        25.199999999254942,
+        25.800000000745058,
+        24.400000002235174,
+        4.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 136.80000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.199999999254942,
+        27.199999999254942,
+        25,
+        24.600000001490116,
+        24.400000002235174,
+        4.899999998509884
+      ]
+    },
+    {
+      "elapsedMs": 135.30000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.199999999254942,
+        26.300000000745058,
+        24.199999999254942,
+        24.599999997764826,
+        24.900000002235174,
+        5.300000000745058
+      ]
+    },
+    {
+      "elapsedMs": 135,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.899999998509884,
+        25.5,
+        24.699999999254942,
+        25,
+        24.199999999254942,
+        5
+      ]
+    },
+    {
+      "elapsedMs": 134.80000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.199999999254942,
+        25,
+        24.800000000745058,
+        24.300000000745058,
+        25,
+        5.100000001490116
+      ]
+    },
+    {
+      "elapsedMs": 136.40000000223517,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.399999998509884,
+        25.600000001490116,
+        24.600000001490116,
+        24.900000002235174,
+        26.199999999254942,
+        4.900000002235174
+      ]
+    },
+    {
+      "elapsedMs": 132.80000000074506,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        27.5,
+        25.599999997764826,
+        24.699999999254942,
+        24.400000002235174,
+        24.199999999254942,
+        4.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 139.29999999701977,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        32.80000000074506,
+        24.600000001490116,
+        25.099999997764826,
+        25.399999998509884,
+        25.399999998509884,
+        4.800000000745058
+      ]
+    },
+    {
+      "elapsedMs": 136.40000000223517,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.399999998509884,
+        25.800000000745058,
+        25,
+        25.299999997019768,
+        24.5,
+        4.5
+      ]
+    },
+    {
+      "elapsedMs": 136.10000000149012,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.600000001490116,
+        25.300000000745058,
+        24.900000002235174,
+        25.299999997019768,
+        24.800000000745058,
+        4.900000002235174
+      ]
+    },
+    {
+      "elapsedMs": 141.10000000149012,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.600000001490116,
+        27.199999999254942,
+        28.099999997764826,
+        24.699999999254942,
+        25,
+        4.900000002235174
+      ]
+    },
+    {
+      "elapsedMs": 133.39999999850988,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.699999999254942,
+        24.899999998509884,
+        24.800000000745058,
+        24.5,
+        24.400000002235174,
+        4.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 138.39999999850988,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        30.100000001490116,
+        26.5,
+        25.699999999254942,
+        24.699999999254942,
+        24.900000002235174,
+        4.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 134.5,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        29.200000002980232,
+        25.300000000745058,
+        24.5,
+        24.900000002235174,
+        24.600000001490116,
+        4.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 132,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        28.600000001490116,
+        25,
+        24.599999997764826,
+        22.100000001490116,
+        24.200000002980232,
+        5.699999999254942
+      ]
+    },
+    {
+      "elapsedMs": 253.60000000149012,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        31,
+        31.299999997019768,
+        45.5,
+        63.899999998509884,
+        68.69999999925494,
+        10.099999997764826
+      ]
+    },
+    {
+      "elapsedMs": 191,
+      "count": "0 of 3 workouts this week",
+      "streak": "260 completed weeks in a row",
+      "requestsMs": [
+        39.899999998509884,
+        29.700000002980232,
+        43,
+        37.600000001490116,
+        32.100000001490116,
+        6.699999999254942
+      ]
+    }
+  ]
+}

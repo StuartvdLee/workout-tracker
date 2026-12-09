@@ -13,11 +13,14 @@ A fitness application for tracking workouts and exercise progress. Built with C#
 - **Exercise Personal Records** — A trophy marks each record weight, with confetti when viewing a record unless reduced motion is enabled
 - **Workout Summary** — See totals after a workout, with new workout total-weight records highlighted in gold
 - **Workout Statistics** — Review completed workout counts by local week, month, or year, plus average workouts per period since your first recorded workout
+- **Weekly Goals and Streaks** — Use the Weekly goal sidebar page to set a weekly target and see this week's progress, current completed-week streak, and longest completed-week streak
 - **Workout Stats Graph** — Chart a workout's history by overall session effort or by individual exercise, with each session's sets shown as background bars behind the weight and effort lines
 
 Sessions created before sets tracking was introduced remain supported. Their sets values are shown with the standard no-data marker in history, omitted from active-workout previous-performance summaries, and left without a bar in the stats graph.
 
 Workout drafts stay on the device and require browser storage and Web Locks. Starting a workout when an editable draft already exists offers a choice to resume it or discard it before using the new selections. Incomplete weight entries are not saved and must be corrected before completion. A completion interrupted by a lost response must be retried with the saved draft; it is not duplicated. Completion receipts and rejection fences remain in the database even if the corresponding history entry is deleted.
+
+Weekly goals accept whole numbers from 1 to 2,147,483,647 and default to 3. Weeks run from Monday to Monday in the browser's time zone; only completed sessions count. A completed week's target is the goal in effect before that week ended in that zone, so later changes do not rewrite it. The longest streak is the largest run of consecutive completed weeks meeting their targets; the unfinished current week is excluded. Long histories may briefly show a calculation-in-progress state while the exact streaks are calculated.
 
 ## Prerequisites
 

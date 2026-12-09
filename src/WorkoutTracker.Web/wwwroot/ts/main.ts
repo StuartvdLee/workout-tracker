@@ -9,6 +9,7 @@ import { render as renderHistory } from "./pages/history.js";
 import { render as renderActiveSession } from "./pages/active-session.js";
 import { render as renderSessionDetail } from "./pages/session-detail.js";
 import { render as renderStatistics } from "./pages/statistics.js";
+import { render as renderWeeklyGoal } from "./pages/weekly-goal.js";
 
 function initializeApp(): void {
   registerRoute("/", renderHome);
@@ -17,6 +18,7 @@ function initializeApp(): void {
   registerRoute("/muscles", renderMuscles);
   registerRoute("/history", renderHistory);
   registerRoute("/statistics", renderStatistics);
+  registerRoute("/weekly-goal", renderWeeklyGoal);
   registerRoute("/active-session", renderActiveSession);
   registerRoute("/history/session", renderSessionDetail);
 

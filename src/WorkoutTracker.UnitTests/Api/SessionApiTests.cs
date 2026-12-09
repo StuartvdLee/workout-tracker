@@ -156,7 +156,7 @@ public class SessionApiTests : IAsyncLifetime
         var (workoutId, exerciseId) = await CreateWorkoutWithExerciseAsync("Concurrent edit workout", "Concurrent edit exercise");
         var session = await CreateSessionAsync(workoutId, exerciseId, "20", null, 3);
         var loggedExerciseId = session.LoggedExercises.Single().LoggedExerciseId;
-        var arrivalInterceptor = new AdvisoryLockArrivalInterceptor(2);
+        var arrivalInterceptor = new RevisionLockArrivalInterceptor(2);
         using var host = _fixture.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
         {
             var registrations = services.Where(descriptor =>
@@ -183,9 +183,8 @@ public class SessionApiTests : IAsyncLifetime
         await using var scope = _fixture.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>();
         await using var blocker = await db.Database.BeginTransactionAsync();
-        var exerciseLock = $"exercise:{exerciseId:N}";
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({exerciseLock}, 0))");
+        await db.Database.ExecuteSqlRawAsync(
+            "SELECT id FROM workout_tracker.weekly_summary_revisions WHERE id = 1 FOR UPDATE");
 
         var setsEdit = client.PutAsJsonAsync($"/api/sessions/{session.WorkoutSessionId}", new { Sets = 5 });
         var weightEdit = client.PutAsJsonAsync($"/api/sessions/{session.WorkoutSessionId}", new
@@ -1267,7 +1266,7 @@ public class SessionApiTests : IAsyncLifetime
         }
     }
 
-    private sealed class AdvisoryLockArrivalInterceptor(int expectedArrivals) : DbCommandInterceptor
+    private sealed class RevisionLockArrivalInterceptor(int expectedArrivals) : DbCommandInterceptor
     {
         private readonly TaskCompletionSource _arrivals =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1307,7 +1306,8 @@ public class SessionApiTests : IAsyncLifetime
 
         private void RegisterArrival(DbCommand command)
         {
-            if (command.CommandText.Contains("pg_advisory_xact_lock", StringComparison.Ordinal) &&
+            if (command.CommandText.Contains("weekly_summary_revisions", StringComparison.Ordinal) &&
+                command.CommandText.Contains("FOR UPDATE", StringComparison.Ordinal) &&
                 Interlocked.Increment(ref _arrivalCount) >= expectedArrivals)
             {
                 _arrivals.TrySetResult();

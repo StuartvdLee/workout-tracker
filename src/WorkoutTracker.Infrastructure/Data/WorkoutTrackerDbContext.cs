@@ -25,10 +25,37 @@ public class WorkoutTrackerDbContext(DbContextOptions<WorkoutTrackerDbContext> o
     public DbSet<ExerciseRecordReconciliationState> ExerciseRecordReconciliationStates => Set<ExerciseRecordReconciliationState>();
     public DbSet<WorkoutTotalRecordHead> WorkoutTotalRecordHeads => Set<WorkoutTotalRecordHead>();
     public DbSet<RecordFactBackfillState> RecordFactBackfillStates => Set<RecordFactBackfillState>();
+    public DbSet<WeeklyWorkoutGoalChange> WeeklyWorkoutGoalChanges => Set<WeeklyWorkoutGoalChange>();
+    public DbSet<WeeklySummaryRevision> WeeklySummaryRevisions => Set<WeeklySummaryRevision>();
+    public DbSet<WeeklySummaryContinuation> WeeklySummaryContinuations => Set<WeeklySummaryContinuation>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("workout_tracker");
+
+        modelBuilder.Entity<WeeklyWorkoutGoalChange>(entity =>
+        {
+            entity.HasKey(e => e.Revision);
+            entity.Property(e => e.Revision).ValueGeneratedNever();
+            entity.HasIndex(e => e.OperationId).IsUnique();
+            entity.HasIndex(e => new { e.ChangedAt, e.Revision });
+            entity.ToTable(t => t.HasCheckConstraint("ck_weekly_goal_positive", "goal > 0"));
+        });
+
+        modelBuilder.Entity<WeeklySummaryRevision>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.HasData(new WeeklySummaryRevision { Id = 1, Revision = 0 });
+        });
+
+        modelBuilder.Entity<WeeklySummaryContinuation>(entity =>
+        {
+            entity.HasKey(e => e.Token);
+            entity.Property(e => e.Token).ValueGeneratedNever();
+            entity.Property(e => e.TimeZone).HasMaxLength(100).IsRequired();
+            entity.HasIndex(e => e.ExpiresAt);
+        });
 
         modelBuilder.Entity<WorkoutCompletionReceipt>(entity =>
         {

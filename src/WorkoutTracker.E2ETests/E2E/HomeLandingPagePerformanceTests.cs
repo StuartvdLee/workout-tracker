@@ -91,6 +91,7 @@ public class HomeLandingPagePerformanceTests
         await page.GotoAsync(_webApp.BaseUrl);
         await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
         Assert.Equal(2, apiRequests.Count);
+        Assert.DoesNotContain(apiRequests, url => url.Contains("/api/workout-goals/weekly?", StringComparison.Ordinal));
 
         apiRequests.Clear();
         await page.Locator("#workout-select option:not([disabled])").First.WaitForAsync(

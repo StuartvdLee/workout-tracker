@@ -6,10 +6,63 @@ builder.Services.AddHttpClient("api", client =>
 {
     client.BaseAddress = new Uri("https+http://api");
 });
+#pragma warning disable EXTEXP0001 // Goal events and one-use continuations must not be retried by the proxy.
+builder.Services.AddHttpClient("weekly-goals-api", client =>
+{
+    client.BaseAddress = new Uri("https+http://api");
+}).RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
 
 var app = builder.Build();
 
 app.MapDefaultEndpoints();
+
+app.MapGet("/api/workout-goals/weekly", async (HttpRequest request, IHttpClientFactory factory, ILogger<Program> logger) =>
+{
+    try
+    {
+        var response = await factory.CreateClient("weekly-goals-api").GetAsync($"/api/workout-goals/weekly{request.QueryString}", request.HttpContext.RequestAborted);
+        return Results.Content(await response.Content.ReadAsStringAsync(request.HttpContext.RequestAborted), "application/json", statusCode: (int)response.StatusCode);
+    }
+    catch (HttpRequestException ex)
+    {
+        WebProxyLog.ProxyError(logger, "GET /api/workout-goals/weekly", ex);
+        return Results.Json(new { error = "API unavailable." }, statusCode: 502);
+    }
+});
+
+app.MapPut("/api/workout-goals/weekly", async (HttpRequest request, IHttpClientFactory factory, ILogger<Program> logger) =>
+{
+    const long maxRequestBytes = 4096;
+    if (request.ContentLength > maxRequestBytes)
+        return Results.Json(new { error = "Goal request is too large." }, statusCode: 413);
+    var sizeFeature = request.HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+    if (sizeFeature is { IsReadOnly: false }) sizeFeature.MaxRequestBodySize = maxRequestBytes;
+    try
+    {
+        var buffer = new byte[maxRequestBytes + 1];
+        var length = 0;
+        int read;
+        while (length < buffer.Length &&
+               (read = await request.Body.ReadAsync(buffer.AsMemory(length), request.HttpContext.RequestAborted)) > 0)
+            length += read;
+        if (length > maxRequestBytes)
+            return Results.Json(new { error = "Goal request is too large." }, statusCode: 413);
+        using var content = new ByteArrayContent(buffer, 0, length);
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        var response = await factory.CreateClient("weekly-goals-api").PutAsync("/api/workout-goals/weekly", content, request.HttpContext.RequestAborted);
+        return Results.Content(await response.Content.ReadAsStringAsync(request.HttpContext.RequestAborted), "application/json", statusCode: (int)response.StatusCode);
+    }
+    catch (BadHttpRequestException ex) when (ex.StatusCode == 413)
+    {
+        return Results.Json(new { error = "Goal request is too large." }, statusCode: 413);
+    }
+    catch (HttpRequestException ex)
+    {
+        WebProxyLog.ProxyError(logger, "PUT /api/workout-goals/weekly", ex);
+        return Results.Json(new { error = "API unavailable." }, statusCode: 502);
+    }
+});
 
 app.MapGet("/api/workout-types", async (IHttpClientFactory httpClientFactory) =>
 {
