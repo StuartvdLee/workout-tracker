@@ -1816,19 +1816,21 @@ public class WorkoutHistoryTests
                 overlay => {
                     const pieces = [...overlay.querySelectorAll(".session-detail__confetti-piece")];
                     const animations = pieces.flatMap(piece => piece.getAnimations());
+                    const bounds = overlay.getBoundingClientRect();
+                    const midpoint = bounds.left + bounds.width / 2;
                     animations.forEach(animation => {
                         animation.pause();
                         animation.currentTime = 0;
                     });
                     const sameOrigin = pieces.every(piece => {
                         const start = piece.getBoundingClientRect();
-                        return Math.abs(start.left - window.innerWidth / 2) < 1
+                        return Math.abs(start.left - midpoint) < 1
                             && start.top >= window.innerHeight - 20;
                     });
                     animations.forEach(animation => { animation.currentTime = 1000; });
                     const positions = pieces.map(piece => piece.getBoundingClientRect().left);
-                    const wideSpread = positions.some(x => x >= 0 && x < window.innerWidth * 0.15)
-                        && positions.some(x => x > window.innerWidth * 0.85 && x <= window.innerWidth);
+                    const wideSpread = positions.some(x => x >= bounds.left && x < bounds.left + bounds.width * 0.15)
+                        && positions.some(x => x > bounds.left + bounds.width * 0.85 && x <= bounds.right);
                     const piece = pieces[2];
                     const animation = piece.getAnimations().find(item => item.animationName === "session-detail-confetti-burst");
                     const spin = piece.getAnimations().find(item => item.animationName === "session-detail-confetti-spin");
