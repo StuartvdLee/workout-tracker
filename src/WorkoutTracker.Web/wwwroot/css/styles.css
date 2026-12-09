@@ -220,17 +220,72 @@ body {
 }
 
 /* === Home Page === */
-.home-page {
+.home-page,
+.weekly-goal-page {
   width: 100%;
   max-width: var(--max-content-width);
   padding-top: var(--spacing-xl);
 }
 
-.home-page__title {
+.home-page__title,
+.weekly-goal-page__title {
   font-size: var(--font-size-xl);
   font-weight: 700;
   color: var(--color-text);
   margin-bottom: var(--spacing-lg);
+}
+
+.weekly-goal {
+  margin-bottom: var(--spacing-xl);
+  padding: var(--spacing-lg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-white);
+}
+
+.weekly-goal p {
+  margin: var(--spacing-xs) 0;
+}
+
+.weekly-goal progress {
+  display: block;
+  width: 100%;
+  accent-color: var(--color-primary);
+}
+
+.weekly-goal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+}
+
+.weekly-goal__action {
+  min-height: var(--min-touch-target);
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-white);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.weekly-goal input {
+  display: block;
+  width: 100%;
+  min-height: var(--min-touch-target);
+  margin: var(--spacing-xs) 0;
+  padding: var(--spacing-xs);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-white);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.weekly-goal :is(button, input):focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
 }
 
 /* === Workout Form === */
@@ -1104,7 +1159,8 @@ body {
 
   .exercises-page__title,
   .muscles-page__title,
-  .home-page__title {
+  .home-page__title,
+  .weekly-goal-page__title {
     font-size: 2.25rem;
   }
 
@@ -3379,7 +3435,8 @@ html[data-theme-pref="system"] .topbar__theme-icon--system {
   margin-top: var(--spacing-lg);
 }
 
-.session-detail__delete-section .session-detail__edit {
+.session-detail__delete-section .session-detail__edit,
+.weekly-goal__edit {
   width: 100%;
   font-size: var(--font-size-base);
   font-weight: 500;

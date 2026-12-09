@@ -129,6 +129,9 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>();
         // Delete in FK-safe order
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.weekly_summary_continuations");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.weekly_workout_goal_changes");
+        await db.Database.ExecuteSqlRawAsync("UPDATE workout_tracker.weekly_summary_revisions SET revision = 0 WHERE id = 1");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.workout_total_record_heads");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.exercise_record_heads");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.workout_total_record_projections");

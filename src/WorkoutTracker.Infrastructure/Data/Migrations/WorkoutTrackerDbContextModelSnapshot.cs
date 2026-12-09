@@ -445,6 +445,132 @@ namespace WorkoutTracker.Infrastructure.Data.Migrations
                     b.ToTable("record_fact_backfill_states", "workout_tracker");
                 });
 
+            modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.WeeklySummaryContinuation", b =>
+                {
+                    b.Property<Guid>("Token")
+                        .HasColumnType("uuid")
+                        .HasColumnName("token");
+
+                    b.Property<long>("CurrentCount")
+                        .HasColumnType("bigint")
+                        .HasColumnName("current_count");
+
+                    b.Property<int>("CurrentGoal")
+                        .HasColumnType("integer")
+                        .HasColumnName("current_goal");
+
+                    b.Property<bool>("CurrentStreakOpen")
+                        .HasColumnType("boolean")
+                        .HasColumnName("current_streak_open");
+
+                    b.Property<DateOnly>("CurrentWeek")
+                        .HasColumnType("date")
+                        .HasColumnName("current_week");
+
+                    b.Property<DateTime?>("CursorAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cursor_at");
+
+                    b.Property<Guid?>("CursorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cursor_id");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<long>("LongestStreak")
+                        .HasColumnType("bigint")
+                        .HasColumnName("longest_streak");
+
+                    b.Property<long>("ProcessingCount")
+                        .HasColumnType("bigint")
+                        .HasColumnName("processing_count");
+
+                    b.Property<DateOnly>("ProcessingWeek")
+                        .HasColumnType("date")
+                        .HasColumnName("processing_week");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<long>("RunLength")
+                        .HasColumnType("bigint")
+                        .HasColumnName("run_length");
+
+                    b.Property<DateTime>("SnapshotAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("snapshot_at");
+
+                    b.Property<long>("Streak")
+                        .HasColumnType("bigint")
+                        .HasColumnName("streak");
+
+                    b.Property<string>("TimeZone")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("time_zone");
+
+                    b.HasKey("Token")
+                        .HasName("pk_weekly_summary_continuations");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_weekly_summary_continuations_expires_at");
+
+                    b.ToTable("weekly_summary_continuations", "workout_tracker");
+                });
+
+            modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.WeeklySummaryRevision", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.HasKey("Id")
+                        .HasName("pk_weekly_summary_revisions");
+
+                    b.ToTable("weekly_summary_revisions", "workout_tracker");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Revision = 0L
+                        });
+                });
+
+            modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.WeeklyWorkoutGoalChange", b =>
+                {
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at");
+
+                    b.Property<int>("Goal")
+                        .HasColumnType("integer")
+                        .HasColumnName("goal");
+
+                    b.HasKey("Revision")
+                        .HasName("pk_weekly_workout_goal_changes");
+
+                    b.HasIndex("ChangedAt", "Revision")
+                        .HasDatabaseName("ix_weekly_workout_goal_changes_changed_at_revision");
+
+                    b.ToTable("weekly_workout_goal_changes", "workout_tracker", t =>
+                        {
+                            t.HasCheckConstraint("ck_weekly_goal_positive", "goal > 0");
+                        });
+                });
+
             modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.Workout", b =>
                 {
                     b.Property<Guid>("WorkoutId")

@@ -28,7 +28,7 @@ public class SidebarNavigationTests
     }
 
     [Fact]
-    public async Task Sidebar_IsVisible_WithSixMenuItems()
+    public async Task Sidebar_IsVisible_WithSevenMenuItems()
     {
         var page = await CreatePageAsync();
 
@@ -36,7 +36,7 @@ public class SidebarNavigationTests
         await Expect(sidebar).ToBeVisibleAsync();
 
         var links = page.Locator(".sidebar__link");
-        await Expect(links).ToHaveCountAsync(6);
+        await Expect(links).ToHaveCountAsync(7);
 
         await page.CloseAsync();
     }
@@ -48,10 +48,10 @@ public class SidebarNavigationTests
 
         var labels = page.Locator(".sidebar__label");
         var texts = await labels.AllTextContentsAsync();
-        Assert.Equal(["Let's go!", "Workouts", "Exercises", "Muscles", "History", "Statistics"], texts);
+        Assert.Equal(["Let's go!", "Workouts", "Exercises", "Muscles", "History", "Statistics", "Weekly goal"], texts);
 
         var icons = page.Locator(".sidebar__icon");
-        await Expect(icons).ToHaveCountAsync(6);
+        await Expect(icons).ToHaveCountAsync(7);
 
         await page.CloseAsync();
     }
@@ -60,6 +60,13 @@ public class SidebarNavigationTests
     public async Task ClickingMenuItem_UpdatesContentAndUrl()
     {
         var page = await CreatePageAsync();
+
+        await Expect(page.Locator("#weekly-goal")).ToHaveCountAsync(0);
+        await page.Locator(".sidebar__link[data-page='weekly-goal']").ClickAsync();
+        await Expect(page.Locator(".weekly-goal-page__title")).ToHaveTextAsync("Weekly goal");
+        await Expect(page.Locator("#weekly-goal-result")).ToBeVisibleAsync();
+        Assert.EndsWith("/weekly-goal", page.Url);
+        Assert.Equal("page", await page.Locator(".sidebar__link[data-page='weekly-goal']").GetAttributeAsync("aria-current"));
 
         await page.Locator(".sidebar__link[data-page='workouts']").ClickAsync();
         await Expect(page.Locator(".workouts-page__title")).ToHaveTextAsync("Workouts");
@@ -113,6 +120,37 @@ public class SidebarNavigationTests
         var workoutsLink = page.Locator(".sidebar__link[data-page='workouts']");
         await Expect(workoutsLink).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("sidebar__link--active"));
 
+        await page.CloseAsync();
+    }
+
+    [Fact]
+    public async Task DeepLink_WeeklyGoal_ShowsCorrectContent()
+    {
+        var page = await _playwright.Browser.NewPageAsync();
+        await page.GotoAsync($"{_webApp.BaseUrl}/weekly-goal");
+        await Expect(page.Locator(".weekly-goal-page__title")).ToHaveTextAsync("Weekly goal");
+        await Expect(page.Locator("#weekly-goal-result")).ToBeVisibleAsync();
+        Assert.Equal("page", await page.Locator(".sidebar__link[data-page='weekly-goal']").GetAttributeAsync("aria-current"));
+        await page.ReloadAsync();
+        await Expect(page.Locator("#weekly-goal-result")).ToBeVisibleAsync();
+        await page.CloseAsync();
+    }
+
+    [Fact]
+    public async Task MobileSidebar_OpensWeeklyGoalAndClosesNavigation()
+    {
+        var page = await _playwright.Browser.NewPageAsync(new BrowserNewPageOptions
+        {
+            ViewportSize = new ViewportSize { Width = 375, Height = 812 },
+        });
+        await page.GotoAsync(_webApp.BaseUrl);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Toggle navigation" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Weekly goal" }).ClickAsync();
+        await Expect(page.Locator(".weekly-goal-page__title")).ToHaveTextAsync("Weekly goal");
+        await Expect(page.Locator("#weekly-goal-result")).ToBeVisibleAsync();
+        await Expect(page.Locator(".topbar__toggle")).ToHaveAttributeAsync("aria-expanded", "false");
+        Assert.Equal("page", await page.Locator(".sidebar__link[data-page='weekly-goal']").GetAttributeAsync("aria-current"));
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
         await page.CloseAsync();
     }
 

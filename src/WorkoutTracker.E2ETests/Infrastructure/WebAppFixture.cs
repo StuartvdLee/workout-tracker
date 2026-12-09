@@ -13,6 +13,7 @@ namespace WorkoutTracker.E2ETests.Infrastructure;
 
 public class WebAppFixture : WebApplicationFactory<Program>
 {
+    private sealed record MockGoalRequest(int? Goal, string? TimeZone);
     private IHost? _host;
 
     public string BaseUrl { get; }
@@ -70,6 +71,27 @@ public class WebAppFixture : WebApplicationFactory<Program>
     private static readonly Lock _sessionsLock = new();
     private static readonly List<MockWorkoutSession> _sessions = [];
     private static readonly Dictionary<string, (string WorkoutId, string Payload, string SessionId)> _receipts = [];
+    private static readonly Lock _goalsLock = new();
+    private static int _weeklyGoal = 3;
+    private static int _weeklyCount;
+    private static int _weeklyStreak;
+    private static int _weeklyLongestStreak;
+    private static int _weeklyPendingResponses;
+    private static int _weeklyErrorStatus;
+
+    public static void ConfigureWeeklyGoal(int goal = 3, int count = 0, int streak = 0,
+        int pendingResponses = 0, int errorStatus = 0, int longestStreak = 0)
+    {
+        lock (_goalsLock)
+        {
+            _weeklyGoal = goal;
+            _weeklyCount = count;
+            _weeklyStreak = streak;
+            _weeklyLongestStreak = Math.Max(streak, longestStreak);
+            _weeklyPendingResponses = pendingResponses;
+            _weeklyErrorStatus = errorStatus;
+        }
+    }
 
     public static void ResetExercises()
     {
@@ -83,6 +105,7 @@ public class WebAppFixture : WebApplicationFactory<Program>
     {
         lock (_workoutsLock) { _workouts.Clear(); }
         lock (_sessionsLock) { _sessions.Clear(); _receipts.Clear(); }
+        ConfigureWeeklyGoal();
     }
 
     /// <summary>
@@ -152,6 +175,41 @@ public class WebAppFixture : WebApplicationFactory<Program>
 
         var app = webAppBuilder.Build();
 
+        app.MapGet("/api/workout-goals/weekly", () =>
+        {
+            lock (_goalsLock)
+            {
+                if (_weeklyErrorStatus != 0)
+                    return Results.Json(new { error = "Summary unavailable." }, statusCode: _weeklyErrorStatus);
+                if (_weeklyPendingResponses > 0)
+                {
+                    _weeklyPendingResponses--;
+                    return Results.Json(new { status = "pending", continuation = Guid.NewGuid().ToString("N") }, statusCode: 202);
+                }
+                return Results.Ok(new
+                {
+                    status = "complete",
+                    currentWeek = new { weekStart = "2026-01-05", completedSessions = _weeklyCount,
+                        goal = _weeklyGoal, goalMet = _weeklyCount >= _weeklyGoal },
+                    completedWeekStreak = _weeklyStreak,
+                    longestCompletedWeekStreak = _weeklyLongestStreak,
+                });
+            }
+        });
+        app.MapPut("/api/workout-goals/weekly", async (HttpRequest request) =>
+        {
+            var body = await request.ReadFromJsonAsync<MockGoalRequest>();
+            if (body?.Goal is not > 0 || string.IsNullOrWhiteSpace(body.TimeZone))
+                return Results.BadRequest(new { error = "Invalid goal." });
+            lock (_goalsLock)
+            {
+                if (_weeklyErrorStatus != 0)
+                    return Results.Json(new { error = "Goal unavailable." }, statusCode: _weeklyErrorStatus);
+                _weeklyGoal = body.Goal.Value;
+                return Results.Ok(new { weekStart = "2026-01-05", goal = _weeklyGoal });
+            }
+        });
+
         // Mock API endpoint for workout types
         app.MapGet("/api/workout-types", () => Results.Ok(WorkoutTypes));
 
@@ -183,6 +241,7 @@ public class WebAppFixture : WebApplicationFactory<Program>
                 _muscles = [.. _muscles.OrderBy(m => m.Name, StringComparer.Ordinal)];
                 return Results.Json(new { muscleId = muscle.MuscleId, name = muscle.Name }, statusCode: 201);
             }
+
         });
 
         // Mock API endpoint to update (rename) a muscle

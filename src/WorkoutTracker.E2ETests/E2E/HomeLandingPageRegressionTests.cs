@@ -29,6 +29,174 @@ public class HomeLandingPageRegressionTests
     }
 
     [Fact]
+    public async Task WeeklyGoal_ShowsActualOverGoalProgressAndSavesChanges()
+    {
+        WebAppFixture.ResetWorkouts();
+        WebAppFixture.SeedWorkout("Legs");
+        WebAppFixture.ConfigureWeeklyGoal(goal: 3, count: 5, streak: 2, pendingResponses: 1, longestStreak: 7);
+        var page = await _playwright.Browser.NewPageAsync();
+        await page.GotoAsync($"{_webApp.BaseUrl}/weekly-goal");
+        await Assertions.Expect(page.Locator("#weekly-goal")).ToContainTextAsync("5 of 3 workouts this week");
+        await Assertions.Expect(page.Locator("#weekly-goal")).ToContainTextAsync("2 completed weeks");
+        await Assertions.Expect(page.Locator("#weekly-goal-longest-streak")).ToHaveTextAsync("Longest streak: 7 completed weeks");
+        await Assertions.Expect(page.Locator("#weekly-goal-status")).ToHaveTextAsync("Weekly goal met");
+        await Assertions.Expect(page.GetByRole(AriaRole.Progressbar)).ToHaveAttributeAsync("value", "3");
+        await Assertions.Expect(page.GetByRole(AriaRole.Progressbar)).ToHaveAttributeAsync("max", "3");
+        var edit = page.GetByRole(AriaRole.Button, new() { Name = "Edit weekly goal" });
+        await Assertions.Expect(edit).ToHaveCSSAsync("background-color", "rgb(37, 99, 235)");
+        await Assertions.Expect(page.Locator("#weekly-goal + #weekly-goal-edit")).ToBeVisibleAsync();
+        Assert.True(await edit.EvaluateAsync<bool>("el => Math.abs(el.getBoundingClientRect().width - el.parentElement.getBoundingClientRect().width) < 1"));
+        await edit.ClickAsync();
+        await page.GetByRole(AriaRole.Spinbutton, new() { Name = "Weekly goal" }).FillAsync("0");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save goal" }).ClickAsync();
+        await Assertions.Expect(page.Locator("#weekly-goal-input-error")).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Spinbutton, new() { Name = "Weekly goal" }).FillAsync("6");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save goal" }).ClickAsync();
+        await Assertions.Expect(page.Locator("#weekly-goal")).ToContainTextAsync("5 of 6 workouts this week");
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator("#weekly-goal")).ToContainTextAsync("5 of 6 workouts this week");
+        await page.Locator(".sidebar__link[data-page='home']").ClickAsync();
+        await Assertions.Expect(page.Locator("#weekly-goal")).ToHaveCountAsync(0);
+        await page.Locator(".sidebar__link[data-page='weekly-goal']").ClickAsync();
+        await Assertions.Expect(page.Locator("#weekly-goal")).ToContainTextAsync("5 of 6 workouts this week");
+        await page.CloseAsync();
+    }
+
+    [Fact]
+    public async Task WeeklyGoal_RestartsTwiceThenOffersRetryWithoutBlockingWorkout()
+    {
+        WebAppFixture.ResetWorkouts();
+        WebAppFixture.SeedWorkout("Legs");
+        var page = await _playwright.Browser.NewPageAsync(new() { ViewportSize = new() { Width = 375, Height = 812 } });
+        var requests = 0;
+        await page.RouteAsync("**/api/workout-goals/weekly?*", async route =>
+        {
+            requests++;
+            await route.FulfillAsync(new() { Status = 410, ContentType = "application/json", Body = """{"error":"expired"}""" });
+        });
+        await page.GotoAsync($"{_webApp.BaseUrl}/weekly-goal");
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Retry weekly progress" })).ToBeVisibleAsync();
+        Assert.Equal(3, requests);
+        await Assertions.Expect(page.Locator("#weekly-goal")).ToContainTextAsync("Could not load weekly progress");
+        await page.GotoAsync(_webApp.BaseUrl);
+        await Assertions.Expect(page.Locator("#workout-select")).ToBeEnabledAsync();
+        await page.CloseAsync();
+    }
+
+    [Fact]
+    public async Task WeeklyGoal_RepeatedEnterDoesNotSendOverlappingSaves()
+    {
+        var page = await CreatePageAsync();
+        await page.GotoAsync($"{_webApp.BaseUrl}/weekly-goal");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Edit weekly goal" }).ClickAsync();
+        var input = page.GetByRole(AriaRole.Spinbutton, new() { Name = "Weekly goal" });
+        await input.FillAsync("4");
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writes = 0;
+        await page.RouteAsync("**/api/workout-goals/weekly", async route =>
+        {
+            writes++;
+            started.TrySetResult();
+            await pending.Task;
+            await route.FulfillAsync(new() { Status = 200, ContentType = "application/json", Body = """{"goal":4,"weekStart":"2026-01-05"}""" });
+        });
+        await input.PressAsync("Enter");
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await input.PressAsync("Enter");
+        Assert.Equal(1, writes);
+        pending.SetResult();
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Edit weekly goal" })).ToBeVisibleAsync();
+        await page.CloseAsync();
+    }
+
+    [Fact]
+    public async Task WeeklyGoal_PendingDoesNotPresentPartialValuesOrCountDraft()
+    {
+        WebAppFixture.ResetWorkouts();
+        WebAppFixture.SeedWorkout("Legs");
+        var page = await _playwright.Browser.NewPageAsync();
+        await page.AddInitScriptAsync("""
+            localStorage.setItem('workout-tracker-active-draft', JSON.stringify({
+              version: 1, draftId: '11111111-1111-4111-8111-111111111111',
+              workoutId: '22222222-2222-4222-8222-222222222222',
+              sets: 3, exerciseOrder: [], entries: {}, completion: null
+            }));
+            """);
+        var continueCalculation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/api/workout-goals/weekly?*", async route =>
+        {
+            if (!route.Request.Url.Contains("continuation=", StringComparison.Ordinal))
+            {
+                await route.FulfillAsync(new() { Status = 202, ContentType = "application/json",
+                    Body = """{"status":"pending","continuation":"pending-token"}""" });
+                return;
+            }
+            await continueCalculation.Task;
+            await route.FulfillAsync(new() { Status = 200, ContentType = "application/json",
+                Body = """{"status":"complete","currentWeek":{"weekStart":"2026-01-05","completedSessions":0,"goal":3,"goalMet":false},"completedWeekStreak":0,"longestCompletedWeekStreak":0}""" });
+        });
+        await page.GotoAsync($"{_webApp.BaseUrl}/weekly-goal", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Assertions.Expect(page.Locator("#weekly-goal-status")).ToHaveTextAsync("Calculating weekly progress…");
+        await Assertions.Expect(page.Locator("#weekly-goal-result")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#weekly-goal-edit")).ToBeHiddenAsync();
+        continueCalculation.SetResult();
+        await Assertions.Expect(page.Locator("#weekly-goal")).ToContainTextAsync("0 of 3 workouts this week");
+        await page.GotoAsync(_webApp.BaseUrl);
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Resume workout" })).ToBeVisibleAsync();
+        await page.CloseAsync();
+    }
+
+    [Fact]
+    public async Task WeeklyGoal_SaveFailurePreservesWorkoutControlsAndInput()
+    {
+        var page = await CreatePageAsync();
+        await page.GotoAsync($"{_webApp.BaseUrl}/weekly-goal");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Edit weekly goal" }).ClickAsync();
+        var input = page.GetByRole(AriaRole.Spinbutton, new() { Name = "Weekly goal" });
+        await input.FillAsync("7");
+        await page.RouteAsync("**/api/workout-goals/weekly", route =>
+            route.FulfillAsync(new() { Status = 500, ContentType = "application/json", Body = """{"error":"unavailable"}""" }));
+        await input.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#weekly-goal-status")).ToHaveTextAsync("Could not save your goal. Try again.");
+        await Assertions.Expect(input).ToHaveValueAsync("7");
+        await page.GotoAsync(_webApp.BaseUrl);
+        await Assertions.Expect(page.Locator("#workout-select")).ToBeEnabledAsync();
+        await page.CloseAsync();
+    }
+
+    [Fact]
+    public async Task WeeklyGoal_IsKeyboardAccessibleAtMobileWidth()
+    {
+        WebAppFixture.ResetWorkouts();
+        var page = await _playwright.Browser.NewPageAsync(new() { ViewportSize = new() { Width = 375, Height = 812 } });
+        await page.GotoAsync($"{_webApp.BaseUrl}/weekly-goal");
+        var edit = page.GetByRole(AriaRole.Button, new() { Name = "Edit weekly goal" });
+        await edit.FocusAsync();
+        await edit.PressAsync("Enter");
+        var input = page.GetByRole(AriaRole.Spinbutton, new() { Name = "Weekly goal" });
+        await Assertions.Expect(input).ToBeFocusedAsync();
+        await input.FillAsync("4");
+        await input.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#weekly-goal")).ToContainTextAsync("0 of 4 workouts this week");
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
+        await page.CloseAsync();
+    }
+
+    [Fact]
+    public async Task WeeklyGoal_RejectsInconsistentGoalMetStatus()
+    {
+        var page = await _playwright.Browser.NewPageAsync();
+        await page.RouteAsync("**/api/workout-goals/weekly?*", route =>
+            route.FulfillAsync(new() { Status = 200, ContentType = "application/json",
+                Body = """{"status":"complete","currentWeek":{"completedSessions":1,"goal":3,"goalMet":true},"completedWeekStreak":0,"longestCompletedWeekStreak":0}""" }));
+        await page.GotoAsync($"{_webApp.BaseUrl}/weekly-goal");
+        await Assertions.Expect(page.Locator("#weekly-goal-result")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#weekly-goal-status")).ToHaveTextAsync("Could not load weekly progress. Try again.");
+        await page.CloseAsync();
+    }
+
+    [Fact]
     public async Task RapidClicks_WithoutSelection_ErrorDisplayedOnce()
     {
         var page = await CreatePageAsync();
