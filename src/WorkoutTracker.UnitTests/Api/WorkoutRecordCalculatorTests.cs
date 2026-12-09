@@ -28,6 +28,32 @@ public class WorkoutRecordCalculatorTests
     }
 
     [Fact]
+    public void ClassifyNextExerciseRecord_AdvancesComparableAndMalformedHistory()
+    {
+        var state = new ExerciseRecordHistoryState(null, 0);
+
+        var first = WorkoutRecordCalculator.ClassifyNextExerciseRecord(20m, false, state);
+        Assert.Equal("record", first.Result.Status);
+        state = first.NextState;
+
+        var missing = WorkoutRecordCalculator.ClassifyNextExerciseRecord(null, false, state);
+        Assert.Equal("unavailable", missing.Result.Status);
+        Assert.Equal(20m, missing.NextState.MaximumWeight);
+        state = missing.NextState;
+
+        var malformed = WorkoutRecordCalculator.ClassifyNextExerciseRecord(25m, true, state);
+        Assert.Equal("unavailable", malformed.Result.Status);
+        Assert.Equal(25m, malformed.NextState.MaximumWeight);
+        Assert.Equal(1, malformed.NextState.MalformedCount);
+        state = malformed.NextState;
+
+        var later = WorkoutRecordCalculator.ClassifyNextExerciseRecord(30m, false, state);
+        Assert.Equal("unavailable", later.Result.Status);
+        Assert.Equal(30m, later.NextState.MaximumWeight);
+        Assert.Equal(1, later.NextState.MalformedCount);
+    }
+
+    [Fact]
     public void CalculateExerciseRecord_RejectsSubPrecisionWeightOnRepeatedComparison()
     {
         var first = WorkoutRecordCalculator.CalculateExerciseRecord("1.000000004", null, 0);

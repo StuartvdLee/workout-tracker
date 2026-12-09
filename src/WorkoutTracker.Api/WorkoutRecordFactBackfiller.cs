@@ -38,6 +38,12 @@ internal static class WorkoutRecordFactBackfiller
                     await db.WorkoutTotalRecordProjections.ExecuteDeleteAsync(cancellationToken);
                     await db.ExerciseRecordHeads.ExecuteDeleteAsync(cancellationToken);
                     await db.WorkoutTotalRecordHeads.ExecuteDeleteAsync(cancellationToken);
+                    await db.ExerciseRecordReclassificationJobs.ExecuteDeleteAsync(cancellationToken);
+                    var reconciliationState = await db.ExerciseRecordReconciliationStates
+                        .FirstOrDefaultAsync(candidate => candidate.Id == 1, cancellationToken)
+                        ?? throw new InvalidOperationException("The exercise record reconciliation state is missing.");
+                    reconciliationState.IsInitialScanComplete = false;
+                    reconciliationState.LastExerciseId = null;
                 }
 
                 var lastCompletedAt = state.LastCompletedAt;
@@ -91,6 +97,81 @@ internal static class WorkoutRecordFactBackfiller
                     state.LastSessionId = item.WorkoutSessionId;
                 }
 
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return true;
+            });
+
+            if (!hasMore)
+            {
+                break;
+            }
+        }
+
+        await EnsureExerciseRecordReconciliationQueuedAsync(db, cancellationToken);
+    }
+
+    internal static async Task EnsureExerciseRecordReconciliationQueuedAsync(
+        WorkoutTrackerDbContext db,
+        CancellationToken cancellationToken = default)
+    {
+        var executionStrategy = db.Database.CreateExecutionStrategy();
+        while (true)
+        {
+            var hasMore = await executionStrategy.ExecuteAsync(async () =>
+            {
+                db.ChangeTracker.Clear();
+                await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+                await WorkoutRecordFactManager.AcquireLocksAsync(
+                    db,
+                    ["exercise-record-initial-reconciliation"],
+                    cancellationToken);
+
+                var state = await db.ExerciseRecordReconciliationStates
+                    .FirstOrDefaultAsync(candidate => candidate.Id == 1, cancellationToken)
+                    ?? throw new InvalidOperationException("The exercise record reconciliation state is missing.");
+                if (state.IsInitialScanComplete)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                    return false;
+                }
+
+                var lastExerciseId = state.LastExerciseId;
+                var hasCursor = lastExerciseId is not null;
+                var cursorExerciseId = lastExerciseId.GetValueOrDefault();
+                var page = await db.ExerciseRecordProjections
+                    .AsNoTracking()
+                    .Where(projection =>
+                        !hasCursor ||
+                        projection.ExerciseId.CompareTo(cursorExerciseId) > 0)
+                    .Select(projection => projection.ExerciseId)
+                    .Distinct()
+                    .OrderBy(exerciseId => exerciseId)
+                    .Take(BatchSize)
+                    .ToListAsync(cancellationToken);
+
+                if (page.Count == 0)
+                {
+                    state.IsInitialScanComplete = true;
+                    await db.SaveChangesAsync(cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                    return false;
+                }
+
+                foreach (var exerciseId in page)
+                {
+                    if (!await db.ExerciseRecordReclassificationJobs
+                            .AnyAsync(job => job.ExerciseId == exerciseId, cancellationToken))
+                    {
+                        db.ExerciseRecordReclassificationJobs.Add(new ExerciseRecordReclassificationJob
+                        {
+                            ExerciseId = exerciseId,
+                            Generation = 1,
+                        });
+                    }
+                }
+
+                state.LastExerciseId = page[^1];
                 await db.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 return true;

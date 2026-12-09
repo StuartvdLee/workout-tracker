@@ -2685,6 +2685,96 @@ body.is-dragging .workout-selected__drag-handle {
   color: var(--color-text-light);
 }
 
+.session-detail__exercise-record {
+  display: inline-block;
+  margin-left: var(--spacing-xs);
+  padding: 1px var(--spacing-xs);
+  border: 1px solid var(--color-record-border);
+  border-radius: 999px;
+  background-color: var(--color-record-bg);
+  color: var(--color-record-text);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  line-height: 1.4;
+  vertical-align: middle;
+}
+
+.session-detail__confetti {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.session-detail__confetti-piece {
+  position: absolute;
+  bottom: -1rem;
+  left: 50%;
+  width: 0.55rem;
+  height: 0.8rem;
+  border-radius: 2px;
+  animation: session-detail-confetti-burst 2.4s both,
+    session-detail-confetti-spin 2.4s linear both;
+}
+
+.session-detail__confetti-piece:nth-child(3n) {
+  width: 0.4rem;
+  height: 0.65rem;
+  border-radius: 50%;
+}
+
+.session-detail__confetti-piece--0 {
+  background: #ff1493;
+}
+
+.session-detail__confetti-piece--1 {
+  background: var(--color-primary);
+}
+
+.session-detail__confetti-piece--2 {
+  background: #ffd400;
+}
+
+.session-detail__confetti-piece--3 {
+  background: #00d65a;
+}
+
+@keyframes session-detail-confetti-burst {
+  0% {
+    opacity: 1;
+    translate: 0 0;
+    animation-timing-function: cubic-bezier(0.33, 0.66, 0.67, 1);
+  }
+  40% {
+    opacity: 1;
+    translate: var(--confetti-drift) var(--confetti-rise);
+    animation-timing-function: cubic-bezier(0.33, 0, 0.67, 0.33);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: var(--confetti-end-drift) 15vh;
+  }
+}
+
+@keyframes session-detail-confetti-spin {
+  from {
+    transform: rotate(0);
+  }
+  to {
+    transform: rotate(var(--confetti-rotation));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-detail__confetti {
+    display: none;
+  }
+}
+
 .session-detail__toolbar {
   margin-top: var(--spacing-lg);
 }

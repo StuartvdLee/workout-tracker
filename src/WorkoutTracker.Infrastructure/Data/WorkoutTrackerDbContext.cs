@@ -21,6 +21,8 @@ public class WorkoutTrackerDbContext(DbContextOptions<WorkoutTrackerDbContext> o
     public DbSet<ExerciseRecordProjection> ExerciseRecordProjections => Set<ExerciseRecordProjection>();
     public DbSet<WorkoutTotalRecordProjection> WorkoutTotalRecordProjections => Set<WorkoutTotalRecordProjection>();
     public DbSet<ExerciseRecordHead> ExerciseRecordHeads => Set<ExerciseRecordHead>();
+    public DbSet<ExerciseRecordReclassificationJob> ExerciseRecordReclassificationJobs => Set<ExerciseRecordReclassificationJob>();
+    public DbSet<ExerciseRecordReconciliationState> ExerciseRecordReconciliationStates => Set<ExerciseRecordReconciliationState>();
     public DbSet<WorkoutTotalRecordHead> WorkoutTotalRecordHeads => Set<WorkoutTotalRecordHead>();
     public DbSet<RecordFactBackfillState> RecordFactBackfillStates => Set<RecordFactBackfillState>();
 
@@ -83,6 +85,27 @@ public class WorkoutTrackerDbContext(DbContextOptions<WorkoutTrackerDbContext> o
                 .WithMany()
                 .HasForeignKey(e => e.ExerciseId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ExerciseRecordReclassificationJob>(entity =>
+        {
+            entity.HasKey(e => e.ExerciseId);
+            entity.Property(e => e.PriorMaximumWeight).HasPrecision(28, 8);
+            entity.HasOne<Exercise>()
+                .WithMany()
+                .HasForeignKey(e => e.ExerciseId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ExerciseRecordReconciliationState>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.HasData(new ExerciseRecordReconciliationState
+            {
+                Id = 1,
+                IsInitialScanComplete = false,
+            });
         });
 
         modelBuilder.Entity<WorkoutTotalRecordHead>(entity =>

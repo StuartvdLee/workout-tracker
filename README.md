@@ -10,6 +10,7 @@ A fitness application for tracking workouts and exercise progress. Built with C#
 - **Workout Recovery** — Progress is saved in the same browser profile and restored after a refresh. Use Resume workout to continue, or explicitly discard it; retry if storage or completion fails.
 - **Previous Performance** — See weight, effort, and sets from each exercise's latest comparable session while training
 - **Workout History** — View completed workouts with current and previous weight, sets, and effort, and edit the session-wide sets value
+- **Exercise Personal Records** — A trophy marks each record weight, with confetti when viewing a record unless reduced motion is enabled
 - **Workout Summary** — See totals after a workout, with new workout total-weight records highlighted in gold
 - **Workout Statistics** — Review completed workout counts by local week, month, or year, plus average workouts per period since your first recorded workout
 - **Workout Stats Graph** — Chart a workout's history by overall session effort or by individual exercise, with each session's sets shown as background bars behind the weight and effort lines
@@ -51,6 +52,20 @@ dotnet run --project WorkoutTracker.AppHost
 ```
 
 The Aspire AppHost will start a PostgreSQL container and apply migrations automatically in development mode.
+
+## Testing
+
+The end-to-end tests use Playwright's Chromium and WebKit browsers:
+
+```bash
+npm --prefix src/WorkoutTracker.Web ci
+npm --prefix src/WorkoutTracker.Web run build
+dotnet build src/WorkoutTracker.E2ETests/WorkoutTracker.E2ETests.csproj
+node src/WorkoutTracker.E2ETests/bin/Debug/net10.0/.playwright/package/cli.js install chromium webkit
+dotnet test --project src/WorkoutTracker.E2ETests/WorkoutTracker.E2ETests.csproj --no-build
+```
+
+On Linux, add `--with-deps` to the Playwright install command to install browser system dependencies.
 
 ## Database Migrations
 

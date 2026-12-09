@@ -78,6 +78,8 @@ public class SessionApiTests : IAsyncLifetime
         Assert.Equal("record", firstSummary.GetProperty("workoutTotalRecord").GetProperty("status").GetString());
         Assert.Equal("record", Assert.Single(firstBody.RootElement.GetProperty("exercises").EnumerateArray())
             .GetProperty("exerciseRecord").GetProperty("status").GetString());
+        Assert.True(Assert.Single(firstBody.RootElement.GetProperty("exercises").EnumerateArray())
+            .GetProperty("isRecordWeight").GetBoolean());
 
         var second = await CreateSessionAsync(workoutId, exerciseId, "15", null, 3);
         var secondDetail = await _client.GetAsync($"/api/sessions/{second.WorkoutSessionId}");
@@ -87,6 +89,65 @@ public class SessionApiTests : IAsyncLifetime
             .GetProperty("workoutTotalRecord").GetProperty("status").GetString());
         Assert.Equal("not-record", Assert.Single(secondBody.RootElement.GetProperty("exercises").EnumerateArray())
             .GetProperty("exerciseRecord").GetProperty("status").GetString());
+        Assert.False(Assert.Single(secondBody.RootElement.GetProperty("exercises").EnumerateArray())
+            .GetProperty("isRecordWeight").GetBoolean());
+    }
+
+    [Fact]
+    public async Task GetSessionDetail_MarksOnlyRowsMatchingTheExerciseRecordWeight()
+    {
+        var (workoutId, exerciseId) = await CreateWorkoutWithExerciseAsync("Duplicate exercise rows", "Repeated movement");
+        var createResponse = await _client.PostAsJsonAsync($"/api/workouts/{workoutId}/sessions", new
+        {
+            Sets = 3,
+            LoggedExercises = new[]
+            {
+                new { ExerciseId = exerciseId, LoggedWeight = "20", Sequence = 0 },
+                new { ExerciseId = exerciseId, LoggedWeight = "30", Sequence = 1 },
+            },
+        });
+        createResponse.EnsureSuccessStatusCode();
+        using var created = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync());
+        var sessionId = created.RootElement.GetProperty("workoutSessionId").GetGuid();
+
+        var detail = await _client.GetAsync($"/api/sessions/{sessionId}");
+        using var body = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
+        var exercises = body.RootElement.GetProperty("exercises").EnumerateArray().ToArray();
+
+        Assert.Equal(2, exercises.Length);
+        Assert.All(exercises, exercise =>
+            Assert.Equal("record", exercise.GetProperty("exerciseRecord").GetProperty("status").GetString()));
+        Assert.False(exercises[0].GetProperty("isRecordWeight").GetBoolean());
+        Assert.True(exercises[1].GetProperty("isRecordWeight").GetBoolean());
+    }
+
+    [Fact]
+    public async Task GetSessionDetail_MarksAllDuplicateRowsTiedForTheRecordWeight()
+    {
+        var (workoutId, exerciseId) = await CreateWorkoutWithExerciseAsync("Tied duplicate exercise rows", "Repeated movement");
+        var createResponse = await _client.PostAsJsonAsync($"/api/workouts/{workoutId}/sessions", new
+        {
+            Sets = 3,
+            LoggedExercises = new[]
+            {
+                new { ExerciseId = exerciseId, LoggedWeight = "25", Sequence = 0 },
+                new { ExerciseId = exerciseId, LoggedWeight = "25.0", Sequence = 1 },
+            },
+        });
+        createResponse.EnsureSuccessStatusCode();
+        using var created = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync());
+        var sessionId = created.RootElement.GetProperty("workoutSessionId").GetGuid();
+
+        var detail = await _client.GetAsync($"/api/sessions/{sessionId}");
+        using var body = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
+        var exercises = body.RootElement.GetProperty("exercises").EnumerateArray().ToArray();
+
+        Assert.Equal(2, exercises.Length);
+        Assert.All(exercises, exercise =>
+        {
+            Assert.Equal("record", exercise.GetProperty("exerciseRecord").GetProperty("status").GetString());
+            Assert.True(exercise.GetProperty("isRecordWeight").GetBoolean());
+        });
     }
 
     [Fact]
@@ -242,9 +303,19 @@ public class SessionApiTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.NoContent,
             (await _client.DeleteAsync($"/api/sessions/{maximum.WorkoutSessionId}")).StatusCode);
+        var pendingHistorical = await _client.GetAsync($"/api/sessions/{historical.WorkoutSessionId}");
+        using (var pendingBody = JsonDocument.Parse(await pendingHistorical.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("unavailable", Assert.Single(pendingBody.RootElement.GetProperty("exercises").EnumerateArray())
+                .GetProperty("exerciseRecord").GetProperty("status").GetString());
+        }
+        await using var reclassificationScope = _fixture.Services.CreateAsyncScope();
+        await WorkoutRecordFactManager.ProcessAllReclassificationBatchesAsync(
+            reclassificationScope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>());
+
         var historicalDetail = await _client.GetAsync($"/api/sessions/{historical.WorkoutSessionId}");
         using var historicalBody = JsonDocument.Parse(await historicalDetail.Content.ReadAsStringAsync());
-        Assert.Equal("not-record", Assert.Single(historicalBody.RootElement.GetProperty("exercises").EnumerateArray())
+        Assert.Equal("record", Assert.Single(historicalBody.RootElement.GetProperty("exercises").EnumerateArray())
             .GetProperty("exerciseRecord").GetProperty("status").GetString());
 
         var next = await CreateSessionAsync(workoutId, exerciseId, "25", null, 3);
@@ -339,11 +410,21 @@ public class SessionApiTests : IAsyncLifetime
             },
         });
         Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+        using (var pendingBody = JsonDocument.Parse(await update.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("unavailable", Assert.Single(pendingBody.RootElement.GetProperty("exercises").EnumerateArray())
+                .GetProperty("exerciseRecord").GetProperty("status").GetString());
+        }
+        await using var reclassificationScope = _fixture.Services.CreateAsyncScope();
+        await WorkoutRecordFactManager.ProcessAllReclassificationBatchesAsync(
+            reclassificationScope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>());
+
         var editedDetail = await _client.GetAsync($"/api/sessions/{maximum.WorkoutSessionId}");
         using var editedBody = JsonDocument.Parse(await editedDetail.Content.ReadAsStringAsync());
         var editedExercise = Assert.Single(editedBody.RootElement.GetProperty("exercises").EnumerateArray());
         Assert.Equal("record", editedExercise.GetProperty("exerciseRecord").GetProperty("status").GetString());
-        Assert.Equal(30m, editedExercise.GetProperty("exerciseRecord").GetProperty("weight").GetDecimal());
+        Assert.Equal(10m, editedExercise.GetProperty("exerciseRecord").GetProperty("weight").GetDecimal());
         Assert.Equal(300m, editedBody.RootElement.GetProperty("summary").GetProperty("totalWeightMoved").GetDecimal());
 
         var next = await CreateSessionAsync(workoutId, exerciseId, "25", null, 3);
@@ -351,6 +432,130 @@ public class SessionApiTests : IAsyncLifetime
         using var body = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
 
         Assert.Equal("record", Assert.Single(body.RootElement.GetProperty("exercises").EnumerateArray())
+            .GetProperty("exerciseRecord").GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task UpdateSession_DoesNotReclassifyWhenExerciseContributionIsUnchanged()
+    {
+        var (workoutId, exerciseId) = await CreateWorkoutWithExerciseAsync("Unchanged contribution workout", "Unchanged contribution exercise");
+        var session = await CreateSessionAsync(workoutId, exerciseId, "20", null, 3);
+        var loggedExerciseId = session.LoggedExercises.Single().LoggedExerciseId;
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>();
+
+        var sessionFieldsUpdate = await _client.PutAsJsonAsync($"/api/sessions/{session.WorkoutSessionId}", new
+        {
+            Sets = 5,
+            OverallEffort = 8,
+            LoggedExercises = Array.Empty<object>(),
+        });
+        Assert.Equal(HttpStatusCode.OK, sessionFieldsUpdate.StatusCode);
+        Assert.Empty(await db.ExerciseRecordReclassificationJobs.ToListAsync());
+
+        var unchangedContributionUpdate = await _client.PutAsJsonAsync($"/api/sessions/{session.WorkoutSessionId}", new
+        {
+            LoggedExercises = new[] { new { LoggedExerciseId = loggedExerciseId, LoggedWeight = "20.0" } },
+        });
+        Assert.Equal(HttpStatusCode.OK, unchangedContributionUpdate.StatusCode);
+        Assert.Empty(await db.ExerciseRecordReclassificationJobs.ToListAsync());
+
+        var detailResponse = await _client.GetAsync($"/api/sessions/{session.WorkoutSessionId}");
+        using var detail = JsonDocument.Parse(await detailResponse.Content.ReadAsStringAsync());
+        Assert.Equal("record", Assert.Single(detail.RootElement.GetProperty("exercises").EnumerateArray())
+            .GetProperty("exerciseRecord").GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task UpdateSession_OnlyReclassifiesExercisesWithChangedContributions()
+    {
+        var firstExerciseResponse = await _client.PostAsJsonAsync("/api/exercises", new { Name = "Changed contribution exercise" });
+        firstExerciseResponse.EnsureSuccessStatusCode();
+        var changedExerciseId = (await firstExerciseResponse.Content.ReadFromJsonAsync<ExerciseDto>())!.ExerciseId;
+        var secondExerciseResponse = await _client.PostAsJsonAsync("/api/exercises", new { Name = "Unchanged mixed exercise" });
+        secondExerciseResponse.EnsureSuccessStatusCode();
+        var unchangedExerciseId = (await secondExerciseResponse.Content.ReadFromJsonAsync<ExerciseDto>())!.ExerciseId;
+        var workoutResponse = await _client.PostAsJsonAsync("/api/workouts", new
+        {
+            Name = "Mixed contribution workout",
+            Exercises = new[] { new { ExerciseId = changedExerciseId }, new { ExerciseId = unchangedExerciseId } },
+        });
+        workoutResponse.EnsureSuccessStatusCode();
+        var workoutId = (await workoutResponse.Content.ReadFromJsonAsync<WorkoutDto>())!.PlannedWorkoutId;
+
+        var createResponse = await _client.PostAsJsonAsync($"/api/workouts/{workoutId}/sessions", new
+        {
+            Sets = 3,
+            LoggedExercises = new[]
+            {
+                new { ExerciseId = changedExerciseId, LoggedWeight = "20" },
+                new { ExerciseId = unchangedExerciseId, LoggedWeight = "30" },
+            },
+        });
+        createResponse.EnsureSuccessStatusCode();
+        var session = (await createResponse.Content.ReadFromJsonAsync<SessionDetailDto>())!;
+
+        var update = await _client.PutAsJsonAsync($"/api/sessions/{session.WorkoutSessionId}", new
+        {
+            LoggedExercises = new[]
+            {
+                new
+                {
+                    LoggedExerciseId = session.LoggedExercises.Single(item => item.ExerciseId == changedExerciseId).LoggedExerciseId,
+                    LoggedWeight = "25",
+                },
+                new
+                {
+                    LoggedExerciseId = session.LoggedExercises.Single(item => item.ExerciseId == unchangedExerciseId).LoggedExerciseId,
+                    LoggedWeight = "30.0",
+                },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>();
+        Assert.Equal(changedExerciseId, Assert.Single(await db.ExerciseRecordReclassificationJobs.ToListAsync()).ExerciseId);
+
+        using var detail = JsonDocument.Parse(await update.Content.ReadAsStringAsync());
+        var exercises = detail.RootElement.GetProperty("exercises").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("exerciseId").GetGuid());
+        Assert.Equal("unavailable", exercises[changedExerciseId].GetProperty("exerciseRecord").GetProperty("status").GetString());
+        Assert.Equal("record", exercises[unchangedExerciseId].GetProperty("exerciseRecord").GetProperty("status").GetString());
+        Assert.True(exercises[unchangedExerciseId].GetProperty("isRecordWeight").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("invalid", "10")]
+    [InlineData("30", null)]
+    public async Task UpdateSession_ReclassifiesWhenContributionBecomesValidOrNull(string oldWeight, string? newWeight)
+    {
+        var (workoutId, exerciseId) = await CreateWorkoutWithExerciseAsync("Contribution transition workout", "Contribution transition exercise");
+        var first = await CreateSessionAsync(workoutId, exerciseId, oldWeight, null, 3);
+        var later = await CreateSessionAsync(workoutId, exerciseId, "20", null, 3);
+
+        var update = await _client.PutAsJsonAsync($"/api/sessions/{first.WorkoutSessionId}", new
+        {
+            LoggedExercises = new[] { new { first.LoggedExercises.Single().LoggedExerciseId, LoggedWeight = newWeight } },
+        });
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>();
+        Assert.Equal(exerciseId, Assert.Single(await db.ExerciseRecordReclassificationJobs.ToListAsync()).ExerciseId);
+
+        var pendingDetail = await _client.GetAsync($"/api/sessions/{later.WorkoutSessionId}");
+        using (var pending = JsonDocument.Parse(await pendingDetail.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("unavailable", Assert.Single(pending.RootElement.GetProperty("exercises").EnumerateArray())
+                .GetProperty("exerciseRecord").GetProperty("status").GetString());
+        }
+
+        await WorkoutRecordFactManager.ProcessAllReclassificationBatchesAsync(db);
+        var detailResponse = await _client.GetAsync($"/api/sessions/{later.WorkoutSessionId}");
+        using var detail = JsonDocument.Parse(await detailResponse.Content.ReadAsStringAsync());
+        Assert.Equal("record", Assert.Single(detail.RootElement.GetProperty("exercises").EnumerateArray())
             .GetProperty("exerciseRecord").GetProperty("status").GetString());
     }
 
@@ -375,6 +580,7 @@ public class SessionApiTests : IAsyncLifetime
 
         await WorkoutRecordFactBackfiller.EnsureCompleteAsync(db);
         await WorkoutRecordFactBackfiller.EnsureCompleteAsync(db);
+        await WorkoutRecordFactManager.ProcessAllReclassificationBatchesAsync(db);
 
         Assert.True(await db.RecordFactBackfillStates.Where(item => item.Id == 1).Select(item => item.IsComplete).SingleAsync());
         Assert.Equal(2, await db.ExerciseRecordProjections.CountAsync());
@@ -384,6 +590,186 @@ public class SessionApiTests : IAsyncLifetime
         using var body = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
         Assert.Equal("record", Assert.Single(body.RootElement.GetProperty("exercises").EnumerateArray())
             .GetProperty("exerciseRecord").GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Reconciliation_RepairsStaleHistoryAfterLegacyBackfillIsComplete()
+    {
+        var (workoutId, exerciseId) = await CreateWorkoutWithExerciseAsync("Reconcile stale history", "Reconcile exercise");
+        var first = await CreateSessionAsync(workoutId, exerciseId, "20", null, 3);
+        var improved = await CreateSessionAsync(workoutId, exerciseId, "30", null, 3);
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>();
+        await db.ExerciseRecordReclassificationJobs.ExecuteDeleteAsync();
+        await db.ExerciseRecordProjections
+            .Where(projection => projection.ExerciseId == exerciseId)
+            .ExecuteUpdateAsync(update => update.SetProperty(projection => projection.RecordStatus, "not-record"));
+        var reconciliationState = await db.ExerciseRecordReconciliationStates.SingleAsync(state => state.Id == 1);
+        reconciliationState.IsInitialScanComplete = false;
+        reconciliationState.LastExerciseId = null;
+        await db.SaveChangesAsync();
+
+        Assert.True(await db.RecordFactBackfillStates.Where(state => state.Id == 1)
+            .Select(state => state.IsComplete).SingleAsync());
+        await WorkoutRecordFactBackfiller.EnsureExerciseRecordReconciliationQueuedAsync(db);
+        await WorkoutRecordFactBackfiller.EnsureExerciseRecordReconciliationQueuedAsync(db);
+
+        Assert.True(await db.ExerciseRecordReconciliationStates.Where(state => state.Id == 1)
+            .Select(state => state.IsInitialScanComplete).SingleAsync());
+        var job = await db.ExerciseRecordReclassificationJobs.SingleAsync();
+        Assert.Equal(exerciseId, job.ExerciseId);
+        Assert.Equal(1, job.Generation);
+
+        var pendingDetail = await _client.GetAsync($"/api/sessions/{improved.WorkoutSessionId}");
+        using (var pendingBody = JsonDocument.Parse(await pendingDetail.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("unavailable", Assert.Single(pendingBody.RootElement.GetProperty("exercises").EnumerateArray())
+                .GetProperty("exerciseRecord").GetProperty("status").GetString());
+        }
+
+        await WorkoutRecordFactManager.ProcessAllReclassificationBatchesAsync(db);
+        foreach (var session in new[] { first, improved })
+        {
+            var detail = await _client.GetAsync($"/api/sessions/{session.WorkoutSessionId}");
+            using var body = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
+            Assert.Equal("record", Assert.Single(body.RootElement.GetProperty("exercises").EnumerateArray())
+                .GetProperty("exerciseRecord").GetProperty("status").GetString());
+        }
+        Assert.Empty(await db.ExerciseRecordReclassificationJobs.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Reconciliation_ProcessesHistoryInBoundedResumableBatches()
+    {
+        var (workoutId, exerciseId) = await CreateWorkoutWithExerciseAsync("Bounded reconciliation", "Bounded exercise");
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>();
+        var sessions = Enumerable.Range(1, WorkoutRecordFactManager.ReclassificationBatchSize + 1)
+            .Select(_ => new WorkoutSession
+            {
+                WorkoutSessionId = Guid.NewGuid(),
+                PlannedWorkoutId = workoutId,
+                WorkoutName = "Bounded reconciliation",
+                Sets = 3,
+            })
+            .ToArray();
+        for (var index = 0; index < sessions.Length; index++)
+        {
+            db.Entry(sessions[index]).Property<DateTime>("CompletedAt").CurrentValue =
+                DateTime.UnixEpoch.AddMinutes(index + 1);
+            db.ExerciseRecordProjections.Add(new ExerciseRecordProjection
+            {
+                WorkoutSessionId = sessions[index].WorkoutSessionId,
+                ExerciseId = exerciseId,
+                CurrentMaximumWeight = index + 1,
+                RecordStatus = "unavailable",
+            });
+        }
+        db.WorkoutSessions.AddRange(sessions);
+        await db.SaveChangesAsync();
+        await WorkoutRecordFactManager.EnqueueReclassificationAsync(db, [exerciseId]);
+        await db.SaveChangesAsync();
+
+        Assert.True(await WorkoutRecordFactManager.ProcessNextReclassificationBatchAsync(db));
+        Assert.Equal(WorkoutRecordFactManager.ReclassificationBatchSize,
+            await db.ExerciseRecordProjections.CountAsync(projection => projection.RecordStatus == "record"));
+        var job = await db.ExerciseRecordReclassificationJobs.SingleAsync();
+        Assert.Equal(sessions[^2].WorkoutSessionId, job.LastSessionId);
+        Assert.Equal(1, job.Generation);
+
+        await WorkoutRecordFactManager.EnqueueReclassificationAsync(db, [exerciseId]);
+        await db.SaveChangesAsync();
+        job = await db.ExerciseRecordReclassificationJobs.SingleAsync();
+        Assert.Equal(2, job.Generation);
+        Assert.Null(job.LastCompletedAt);
+        Assert.Null(job.LastSessionId);
+        Assert.Null(job.PriorMaximumWeight);
+        Assert.Equal(0, job.PriorMalformedCount);
+
+        Assert.True(await WorkoutRecordFactManager.ProcessNextReclassificationBatchAsync(db));
+        Assert.True(await WorkoutRecordFactManager.ProcessNextReclassificationBatchAsync(db));
+        Assert.Empty(await db.ExerciseRecordReclassificationJobs.ToListAsync());
+        Assert.Equal(sessions.Length,
+            await db.ExerciseRecordProjections.CountAsync(projection => projection.RecordStatus == "record"));
+    }
+
+    [Fact]
+    public async Task UpdateSession_EnqueueQueryCountIsIndependentOfHistorySize()
+    {
+        var (workoutId, exerciseId) = await CreateWorkoutWithExerciseAsync("Mutation scale workout", "Mutation scale exercise");
+        var session = await CreateSessionAsync(workoutId, exerciseId, "2000", null, 3);
+        var loggedExerciseId = session.LoggedExercises.Single().LoggedExerciseId;
+
+        _fixture.ResetCommandCount();
+        var baselineUpdate = await _client.PutAsJsonAsync($"/api/sessions/{session.WorkoutSessionId}", new
+        {
+            LoggedExercises = new[] { new { LoggedExerciseId = loggedExerciseId, LoggedWeight = "1800" } },
+        });
+        Assert.Equal(HttpStatusCode.OK, baselineUpdate.StatusCode);
+        var baselineCommandCount = _fixture.ExecutedCommandCount;
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>();
+        var history = Enumerable.Range(1, 1_000).Select(index => new WorkoutSession
+        {
+            WorkoutSessionId = Guid.NewGuid(),
+            PlannedWorkoutId = workoutId,
+            WorkoutName = "Mutation scale workout",
+            Sets = 3,
+            LoggedExercises =
+            [
+                new LoggedExercise
+                {
+                    LoggedExerciseId = Guid.NewGuid(),
+                    ExerciseId = exerciseId,
+                    LoggedReps = 10,
+                    LoggedWeight = index.ToString(CultureInfo.InvariantCulture),
+                    Sequence = 0,
+                },
+            ],
+        }).ToArray();
+        for (var index = 0; index < history.Length; index++)
+        {
+            db.Entry(history[index]).Property<DateTime>("CompletedAt").CurrentValue =
+                DateTime.UnixEpoch.AddMinutes(index + 1);
+            var weight = index + 1;
+            db.ExerciseRecordProjections.Add(new ExerciseRecordProjection
+            {
+                WorkoutSessionId = history[index].WorkoutSessionId,
+                ExerciseId = exerciseId,
+                CurrentMaximumWeight = weight,
+                RecordWeight = weight,
+                RecordStatus = "record",
+            });
+            db.WorkoutTotalRecordProjections.Add(new WorkoutTotalRecordProjection
+            {
+                WorkoutSessionId = history[index].WorkoutSessionId,
+                PlannedWorkoutId = workoutId,
+                CurrentTotalWeight = weight * 30m,
+                RecordTotalWeight = weight * 30m,
+                IsComplete = true,
+                RecordStatus = "record",
+            });
+        }
+        db.WorkoutSessions.AddRange(history);
+        await db.ExerciseRecordHeads
+            .Where(head => head.ExerciseId == exerciseId)
+            .ExecuteUpdateAsync(update => update.SetProperty(head => head.MaximumWeight, 1_800m));
+        await db.WorkoutTotalRecordHeads
+            .Where(head => head.PlannedWorkoutId == workoutId)
+            .ExecuteUpdateAsync(update => update.SetProperty(head => head.MaximumTotalWeight, 54_000m));
+        await db.SaveChangesAsync();
+
+        _fixture.ResetCommandCount();
+        var scaledUpdate = await _client.PutAsJsonAsync($"/api/sessions/{session.WorkoutSessionId}", new
+        {
+            LoggedExercises = new[] { new { LoggedExerciseId = loggedExerciseId, LoggedWeight = "1700" } },
+        });
+        Assert.Equal(HttpStatusCode.OK, scaledUpdate.StatusCode);
+        Assert.True(
+            _fixture.ExecutedCommandCount <= baselineCommandCount,
+            $"A 1,000-session history added database commands: baseline {baselineCommandCount}, scaled {_fixture.ExecutedCommandCount}.");
     }
 
     [Fact]
@@ -413,7 +799,7 @@ public class SessionApiTests : IAsyncLifetime
 
         await WorkoutRecordFactBackfiller.EnsureCompleteAsync(db);
 
-        Assert.Equal(3, interceptor.CommitAttempts);
+        Assert.Equal(5, interceptor.CommitAttempts);
         Assert.Single(await db.ExerciseRecordProjections.ToListAsync());
         Assert.Equal(20m, await db.ExerciseRecordHeads.Where(head => head.ExerciseId == exerciseId)
             .Select(head => head.MaximumWeight).SingleAsync());

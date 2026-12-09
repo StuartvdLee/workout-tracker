@@ -149,6 +149,66 @@ namespace WorkoutTracker.Infrastructure.Data.Migrations
                     b.ToTable("exercise_record_projections", "workout_tracker");
                 });
 
+            modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.ExerciseRecordReclassificationJob", b =>
+                {
+                    b.Property<Guid>("ExerciseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("exercise_id");
+
+                    b.Property<long>("Generation")
+                        .HasColumnType("bigint")
+                        .HasColumnName("generation");
+
+                    b.Property<DateTime?>("LastCompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_completed_at");
+
+                    b.Property<Guid?>("LastSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("last_session_id");
+
+                    b.Property<int>("PriorMalformedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("prior_malformed_count");
+
+                    b.Property<decimal?>("PriorMaximumWeight")
+                        .HasPrecision(28, 8)
+                        .HasColumnType("numeric(28,8)")
+                        .HasColumnName("prior_maximum_weight");
+
+                    b.HasKey("ExerciseId")
+                        .HasName("pk_exercise_record_reclassification_jobs");
+
+                    b.ToTable("exercise_record_reclassification_jobs", "workout_tracker");
+                });
+
+            modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.ExerciseRecordReconciliationState", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("IsInitialScanComplete")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_initial_scan_complete");
+
+                    b.Property<Guid?>("LastExerciseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("last_exercise_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_exercise_record_reconciliation_states");
+
+                    b.ToTable("exercise_record_reconciliation_states", "workout_tracker");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            IsInitialScanComplete = false
+                        });
+                });
+
             modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.LoggedExercise", b =>
                 {
                     b.Property<Guid>("LoggedExerciseId")
@@ -686,6 +746,16 @@ namespace WorkoutTracker.Infrastructure.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_exercise_record_projections_workout_sessions_workout_sessio");
+                });
+
+            modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.ExerciseRecordReclassificationJob", b =>
+                {
+                    b.HasOne("WorkoutTracker.Infrastructure.Data.Models.Exercise", null)
+                        .WithMany()
+                        .HasForeignKey("ExerciseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_exercise_record_reclassification_jobs_exercises_exercise_id");
                 });
 
             modelBuilder.Entity("WorkoutTracker.Infrastructure.Data.Models.LoggedExercise", b =>

@@ -133,6 +133,7 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.exercise_record_heads");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.workout_total_record_projections");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.exercise_record_projections");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.exercise_record_reclassification_jobs");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.workout_completion_rejections");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.workout_completion_receipts");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.logged_exercises");
@@ -141,6 +142,10 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.planned_workouts");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.exercise_muscles");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.exercises");
+        var reconciliationState = await db.ExerciseRecordReconciliationStates.SingleAsync(state => state.Id == 1);
+        reconciliationState.IsInitialScanComplete = true;
+        reconciliationState.LastExerciseId = null;
+        await db.SaveChangesAsync();
         await db.Database.ExecuteSqlRawAsync("DELETE FROM workout_tracker.muscles");
         await db.Database.ExecuteSqlRawAsync(@"
             INSERT INTO workout_tracker.muscles (muscle_id, name)
