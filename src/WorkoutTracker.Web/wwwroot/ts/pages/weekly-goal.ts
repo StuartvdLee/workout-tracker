@@ -152,6 +152,10 @@ function initWeeklyGoal(): void {
       if (!response.ok) throw new Error("Goal save failed");
       editor.hidden = true;
       await load();
+      if (document.contains(card)) {
+        if (!edit.hidden) edit.focus();
+        else if (!retry.hidden) retry.focus();
+      }
     } catch {
       if (document.contains(card)) showError("Could not save your goal. Try again.");
     } finally {
