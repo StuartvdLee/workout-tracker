@@ -8,6 +8,8 @@ internal sealed record ExerciseRecordContribution(Guid ExerciseId, decimal? Maxi
 
 internal static class WorkoutRecordFactManager
 {
+    private sealed record ReclassificationPageItem(ExerciseRecordProjection Projection, DateTime CompletedAt);
+
     internal const int ReclassificationBatchSize = 250;
 
     internal static async Task AcquireSessionLocksAsync(
@@ -149,9 +151,10 @@ internal static class WorkoutRecordFactManager
         var oldContributions = existingExerciseRows.ToDictionary(
             row => row.ExerciseId,
             row => (row.CurrentMaximumWeight, row.HasMalformedWeight));
+        var currentContributions = GetExerciseContributions(session).ToDictionary(item => item.ExerciseId);
         var exerciseIds = new HashSet<Guid>(existingByExerciseId.Keys);
 
-        foreach (var contribution in GetExerciseContributions(session))
+        foreach (var contribution in currentContributions.Values)
         {
             exerciseIds.Add(contribution.ExerciseId);
             if (!existingByExerciseId.TryGetValue(contribution.ExerciseId, out var projection))
@@ -176,20 +179,35 @@ internal static class WorkoutRecordFactManager
             db.ExerciseRecordProjections.Remove(projection);
         }
 
-        var currentContributions = GetExerciseContributions(session).ToDictionary(item => item.ExerciseId);
+        var changedExerciseIds = new List<Guid>();
         foreach (var exerciseId in exerciseIds)
         {
-            oldContributions.TryGetValue(exerciseId, out var old);
-            currentContributions.TryGetValue(exerciseId, out var current);
-            await ApplyExerciseHeadChangeAsync(
-                db,
-                session.WorkoutSessionId,
-                exerciseId,
-                old.CurrentMaximumWeight,
-                old.HasMalformedWeight,
-                current?.MaximumWeight,
-                current?.HasMalformedWeight ?? false,
-                cancellationToken);
+            var hadOldContribution = oldContributions.TryGetValue(exerciseId, out var old);
+            var hasCurrentContribution = currentContributions.TryGetValue(exerciseId, out var current);
+            var currentMaximumWeight = current?.MaximumWeight;
+            var currentHasMalformedWeight = current?.HasMalformedWeight ?? false;
+            var contributionChanged =
+                old.CurrentMaximumWeight != currentMaximumWeight ||
+                old.HasMalformedWeight != currentHasMalformedWeight;
+
+            if (contributionChanged)
+            {
+                await ApplyExerciseHeadChangeAsync(
+                    db,
+                    session.WorkoutSessionId,
+                    exerciseId,
+                    old.CurrentMaximumWeight,
+                    old.HasMalformedWeight,
+                    currentMaximumWeight,
+                    currentHasMalformedWeight,
+                    cancellationToken);
+            }
+
+            if (contributionChanged ||
+                (!hadOldContribution && hasCurrentContribution))
+            {
+                changedExerciseIds.Add(exerciseId);
+            }
         }
 
         var summary = WorkoutSummaryCalculator.Calculate(
@@ -215,7 +233,7 @@ internal static class WorkoutRecordFactManager
 
         totalProjection.CurrentTotalWeight = summary.TotalWeightMoved;
         totalProjection.IsComplete = summary.WeightStatus == "complete";
-        return (exerciseIds.ToArray(), totalProjection.PlannedWorkoutId);
+        return (changedExerciseIds.ToArray(), totalProjection.PlannedWorkoutId);
     }
 
     internal static async Task<(Guid[] ExerciseIds, Guid? PlannedWorkoutId)> RemoveSessionContributionsAsync(
@@ -346,23 +364,55 @@ internal static class WorkoutRecordFactManager
             var hasCursor = job.LastCompletedAt is not null && job.LastSessionId is not null;
             var cursorCompletedAt = job.LastCompletedAt.GetValueOrDefault();
             var cursorSessionId = job.LastSessionId.GetValueOrDefault();
-            var page = await (
-                from projection in db.ExerciseRecordProjections
-                join session in db.WorkoutSessions
-                    on projection.WorkoutSessionId equals session.WorkoutSessionId
-                where projection.ExerciseId == job.ExerciseId &&
-                      (!hasCursor ||
-                       EF.Property<DateTime>(session, "CompletedAt") > cursorCompletedAt ||
-                       (EF.Property<DateTime>(session, "CompletedAt") == cursorCompletedAt &&
-                        projection.WorkoutSessionId.CompareTo(cursorSessionId) > 0))
-                orderby EF.Property<DateTime>(session, "CompletedAt"), projection.WorkoutSessionId
+            var orderedHistory =
+                from session in db.WorkoutSessions
+                join projection in db.ExerciseRecordProjections
+                    on session.WorkoutSessionId equals projection.WorkoutSessionId
+                where projection.ExerciseId == job.ExerciseId
                 select new
                 {
                     Projection = projection,
+                    SessionId = session.WorkoutSessionId,
                     CompletedAt = EF.Property<DateTime>(session, "CompletedAt"),
-                })
-                .Take(ReclassificationBatchSize)
-                .ToListAsync(cancellationToken);
+                };
+            List<ReclassificationPageItem> page;
+            if (!hasCursor)
+            {
+                page = await orderedHistory
+                    .OrderBy(item => item.CompletedAt)
+                    .ThenBy(item => item.SessionId)
+                    .Take(ReclassificationBatchSize)
+                    .Select(item => new ReclassificationPageItem(item.Projection, item.CompletedAt))
+                    .ToListAsync(cancellationToken);
+            }
+            else
+            {
+                // Bound both sides of the join so a merge join can seek past the cursor too.
+                page = await orderedHistory
+                    .Where(item =>
+                        item.CompletedAt == cursorCompletedAt &&
+                        EF.Functions.GreaterThan(
+                            ValueTuple.Create(item.CompletedAt, item.SessionId),
+                            ValueTuple.Create(cursorCompletedAt, cursorSessionId)) &&
+                        item.Projection.WorkoutSessionId.CompareTo(cursorSessionId) > 0)
+                    .OrderBy(item => item.SessionId)
+                    .Take(ReclassificationBatchSize)
+                    .Select(item => new ReclassificationPageItem(item.Projection, item.CompletedAt))
+                    .ToListAsync(cancellationToken);
+
+                if (page.Count < ReclassificationBatchSize)
+                {
+                    var remainingCount = ReclassificationBatchSize - page.Count;
+                    var laterPage = await orderedHistory
+                        .Where(item => item.CompletedAt > cursorCompletedAt)
+                        .OrderBy(item => item.CompletedAt)
+                        .ThenBy(item => item.SessionId)
+                        .Take(remainingCount)
+                        .Select(item => new ReclassificationPageItem(item.Projection, item.CompletedAt))
+                        .ToListAsync(cancellationToken);
+                    page.AddRange(laterPage);
+                }
+            }
 
             foreach (var item in page)
             {
