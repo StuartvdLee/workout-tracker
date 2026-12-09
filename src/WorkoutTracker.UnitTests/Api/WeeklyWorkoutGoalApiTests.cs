@@ -170,6 +170,52 @@ public class WeeklyWorkoutGoalApiTests(ApiFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GoalPutDoesNotAppendAgainWhenCommitAcknowledgementIsLost()
+    {
+        HttpClient? client = null;
+        var interceptor = new LostGoalCommitAcknowledgementInterceptor(async () =>
+        {
+            var intervening = await client!.PutAsJsonAsync(
+                "/api/workout-goals/weekly", new { goal = 6, timeZone = "UTC" });
+            Assert.Equal(HttpStatusCode.OK, intervening.StatusCode);
+        });
+        using var host = fixture.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            var registrations = services.Where(descriptor =>
+                descriptor.ServiceType == typeof(WorkoutTrackerDbContext) ||
+                descriptor.ServiceType == typeof(DbContextOptions<WorkoutTrackerDbContext>) ||
+                descriptor.ServiceType == typeof(DbContextOptions) ||
+                (descriptor.ServiceType.IsGenericType &&
+                 descriptor.ServiceType.GetGenericTypeDefinition() == typeof(IDbContextOptionsConfiguration<>) &&
+                 descriptor.ServiceType.GenericTypeArguments[0] == typeof(WorkoutTrackerDbContext))).ToList();
+            foreach (var registration in registrations) services.Remove(registration);
+            var connection = Environment.GetEnvironmentVariable("TEST_DB_CONNECTION")
+                ?? "Host=localhost;Port=5432;Database=workout_tracker_test;Username=postgres;Password=postgres";
+            services.AddDbContext<WorkoutTrackerDbContext>(options => options
+                .UseNpgsql(connection, npgsql => npgsql.EnableRetryOnFailure(1, TimeSpan.FromMilliseconds(10), null))
+                .UseSnakeCaseNamingConvention().AddInterceptors(interceptor));
+        }));
+        using var clientLifetime = host.CreateClient();
+        client = clientLifetime;
+
+        var response = await clientLifetime.PutAsJsonAsync(
+            "/api/workout-goals/weekly", new { goal = 5, timeZone = "UTC" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(1, interceptor.LostAcknowledgements);
+        using var result = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(5, result.RootElement.GetProperty("goal").GetInt32());
+        Assert.Equal(2, await RevisionAsync());
+        await using var verifyScope = fixture.Services.CreateAsyncScope();
+        var changes = await verifyScope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>()
+            .WeeklyWorkoutGoalChanges.OrderBy(item => item.Revision).ToListAsync();
+        Assert.Equal(2, changes.Count);
+        Assert.NotEqual(Guid.Empty, changes[0].OperationId);
+        Assert.Equal(5, changes[0].Goal);
+        Assert.Equal(6, changes[1].Goal);
+    }
+
+    [Fact]
     public async Task ActiveContinuationsRenewTheirIdleExpiry()
     {
         await SeedSessionsAsync(Enumerable.Repeat(DateTime.UtcNow, 1100));
@@ -336,6 +382,70 @@ public class WeeklyWorkoutGoalApiTests(ApiFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RevisionInvalidContinuationsAreCleanedBeforeCapacityCheck()
+    {
+        await SeedSessionsAsync(Enumerable.Repeat(DateTime.UtcNow, 513));
+        await using (var scope = fixture.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>();
+            db.WeeklySummaryContinuations.AddRange(Enumerable.Range(0, 20).Select(_ => new WeeklySummaryContinuation
+            {
+                Token = Guid.NewGuid(), TimeZone = "UTC", ExpiresAt = DateTime.UtcNow.AddMinutes(2),
+                SnapshotAt = DateTime.UtcNow, Revision = 0, CurrentWeek = new DateOnly(2026, 12, 7),
+                ProcessingWeek = new DateOnly(2026, 12, 7), CurrentGoal = 3,
+            }));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await _client.PutAsJsonAsync(
+            "/api/workout-goals/weekly", new { goal = 4, timeZone = "UTC" })).StatusCode);
+        var fresh = await _client.GetAsync("/api/workout-goals/weekly?timeZone=UTC");
+
+        Assert.Equal(HttpStatusCode.Accepted, fresh.StatusCode);
+        await using var verifyScope = fixture.Services.CreateAsyncScope();
+        var continuations = await verifyScope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>()
+            .WeeklySummaryContinuations.AsNoTracking().ToListAsync();
+        var current = Assert.Single(continuations);
+        Assert.Equal(1, current.Revision);
+    }
+
+    [Fact]
+    public async Task InitialGetPrioritizesStaleActiveStatesOverExpiredBacklog()
+    {
+        await SeedSessionsAsync(Enumerable.Repeat(DateTime.UtcNow, 513));
+        var now = DateTime.UtcNow;
+        await using (var scope = fixture.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>();
+            db.WeeklySummaryContinuations.AddRange(
+                Enumerable.Range(0, 25).Select(_ => new WeeklySummaryContinuation
+                {
+                    Token = Guid.NewGuid(), TimeZone = "UTC", ExpiresAt = now.AddMinutes(-1),
+                    SnapshotAt = now.AddMinutes(-6), Revision = 0, CurrentWeek = new DateOnly(2026, 12, 7),
+                    ProcessingWeek = new DateOnly(2026, 12, 7), CurrentGoal = 3,
+                }).Concat(Enumerable.Range(0, 20).Select(_ => new WeeklySummaryContinuation
+                {
+                    Token = Guid.NewGuid(), TimeZone = "UTC", ExpiresAt = now.AddMinutes(2),
+                    SnapshotAt = now, Revision = 0, CurrentWeek = new DateOnly(2026, 12, 7),
+                    ProcessingWeek = new DateOnly(2026, 12, 7), CurrentGoal = 3,
+                })));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await _client.PutAsJsonAsync(
+            "/api/workout-goals/weekly", new { goal = 4, timeZone = "UTC" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted,
+            (await _client.GetAsync("/api/workout-goals/weekly?timeZone=UTC")).StatusCode);
+
+        await using var verifyScope = fixture.Services.CreateAsyncScope();
+        var states = await verifyScope.ServiceProvider.GetRequiredService<WorkoutTrackerDbContext>()
+            .WeeklySummaryContinuations.AsNoTracking().ToListAsync();
+        Assert.Equal(25, states.Count(item => item.ExpiresAt <= now));
+        Assert.DoesNotContain(states, item => item.Revision == 0 && item.ExpiresAt > now);
+        Assert.Single(states, item => item.Revision == 1 && item.ExpiresAt > now);
+    }
+
+    [Fact]
     public async Task EachRequestCleansUpAtMostTwentyExpiredContinuations()
     {
         await using var scope = fixture.Services.CreateAsyncScope();
@@ -481,6 +591,27 @@ public class WeeklyWorkoutGoalApiTests(ApiFixture fixture) : IAsyncLifetime
             if (eventData.Context!.ChangeTracker.Entries<WeeklyWorkoutGoalChange>().Any(entry => entry.State == EntityState.Added))
                 throw new InvalidOperationException("Simulated goal save failure.");
             return ValueTask.FromResult(result);
+        }
+    }
+
+    private sealed class LostGoalCommitAcknowledgementInterceptor : DbTransactionInterceptor
+    {
+        private readonly Func<Task> _saveInterveningGoal;
+        private int _acknowledgementsLost;
+
+        public LostGoalCommitAcknowledgementInterceptor(Func<Task> saveInterveningGoal) =>
+            _saveInterveningGoal = saveInterveningGoal;
+
+        public int LostAcknowledgements => Volatile.Read(ref _acknowledgementsLost);
+
+        public override async Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.CompareExchange(ref _acknowledgementsLost, 1, 0) == 0)
+            {
+                await _saveInterveningGoal();
+                throw new TimeoutException("Simulated lost commit acknowledgement.");
+            }
         }
     }
 

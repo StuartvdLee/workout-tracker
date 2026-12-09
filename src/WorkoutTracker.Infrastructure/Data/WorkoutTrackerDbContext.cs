@@ -37,6 +37,7 @@ public class WorkoutTrackerDbContext(DbContextOptions<WorkoutTrackerDbContext> o
         {
             entity.HasKey(e => e.Revision);
             entity.Property(e => e.Revision).ValueGeneratedNever();
+            entity.HasIndex(e => e.OperationId).IsUnique();
             entity.HasIndex(e => new { e.ChangedAt, e.Revision });
             entity.ToTable(t => t.HasCheckConstraint("ck_weekly_goal_positive", "goal > 0"));
         });

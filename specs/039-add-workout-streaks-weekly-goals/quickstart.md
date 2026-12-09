@@ -36,6 +36,8 @@ On SDK 10.0.401 the original `dotnet test` commands fail because `global.json` s
 - The longest-streak calculation scans all historical runs, not only the current run. Repeat the performance and full regression checks for this expanded workload. Apply the additive continuation migration with old API instances stopped; its revision bump invalidates outstanding calculations.
 - After moving the edit button outside the summary block, the frontend build and eight focused `WeeklyGoal_` browser tests passed. The dedicated page was visually checked with the blue button below the streak block.
 - Security review noted that repeated full-history calculations contend on the shared revision lock. Active continuations now renew their five-minute idle expiry, but sustained large-history load, writer progress, and deployment-wide request limits remain release gates; per-request bounds do not establish total-work or rate limits.
+- Apply `MakeWeeklyGoalWritesIdempotent` with older API writers stopped: the new operation ID column is required and has no database default. Verify the deployed access boundary before release; the existing single-user dataset does not itself provide authentication.
+- Idempotency covers database execution-strategy retries within one PUT, not independently retried HTTP requests. An ambiguous committed summary GET can leave a continuation consuming capacity until expiry; these remain operational limitations.
 
 ## Required scenarios
 

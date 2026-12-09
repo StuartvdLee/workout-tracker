@@ -99,6 +99,8 @@ As a person maintaining workout history, I want progress and streaks to reflect 
 - **FR-013**: The sidebar MUST link to `/weekly-goal` as its last item, labelled “Weekly goal” and accompanied by a target icon. The page MUST support direct navigation and reload, and the home page MUST no longer display the goal.
 - **FR-014**: The weekly goal page MUST show the longest consecutive run of qualifying completed weeks across all available history, separately from the current streak. The unfinished current week MUST NOT contribute.
 - **FR-015**: The weekly goal edit button MUST appear below and outside the streak block, match the full-width blue “Edit session” button and retain an accessible name.
+- **FR-016**: A server execution-strategy retry within the same goal PUT after an ambiguous commit MUST NOT append a duplicate goal event, assign a new revision or timestamp, or overwrite a later save; separate client PUT requests are not deduplicated.
+- **FR-017**: Before enforcing active-continuation capacity on an initial GET, the system MUST remove expired or revision-invalid states using bounded cleanup of no more than 20 states per request, prioritizing nonexpired revision-invalid states.
 
 ### Quality Requirements
 

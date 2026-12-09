@@ -109,10 +109,13 @@ body {
   flex-direction: column;
   padding: var(--spacing-sm) 0;
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .sidebar__link {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: var(--spacing-sm);
   padding: var(--spacing-sm) var(--spacing-lg);

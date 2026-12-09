@@ -53,17 +53,30 @@ internal static class WeeklyWorkoutGoalEndpoints
             !WeeklyWorkoutGoalCalculator.TryGetZone(request.TimeZone, out var zone))
             return Results.BadRequest(new { error = "A whole-number goal and valid time zone are required." });
 
+        var operationId = Guid.NewGuid();
         return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
             var cancellationToken = context.RequestAborted;
             await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
             var revision = await LockRevisionAsync(db, cancellationToken);
+            var committed = await db.WeeklyWorkoutGoalChanges
+                .SingleOrDefaultAsync(item => item.OperationId == operationId, cancellationToken);
+            if (committed is not null)
+            {
+                await tx.CommitAsync(cancellationToken);
+                return Results.Ok(new
+                {
+                    weekStart = WeeklyWorkoutGoalCalculator.WeekStart(committed.ChangedAt, zone!),
+                    goal = committed.Goal,
+                });
+            }
             var now = await DatabaseNowAsync(db, cancellationToken);
             revision.Revision++;
             db.WeeklyWorkoutGoalChanges.Add(new WeeklyWorkoutGoalChange
             {
                 Revision = revision.Revision,
+                OperationId = operationId,
                 ChangedAt = now,
                 Goal = request.Goal.Value,
             });
@@ -102,11 +115,14 @@ internal static class WeeklyWorkoutGoalEndpoints
             var now = await DatabaseNowAsync(db, cancellationToken);
             var currentWeek = WeeklyWorkoutGoalCalculator.WeekStart(now, zone!);
 
-            var expired = await db.WeeklySummaryContinuations
-                .Where(item => item.ExpiresAt <= now)
-                .OrderBy(item => item.ExpiresAt)
+            var stale = await db.WeeklySummaryContinuations
+                .Where(item => item.ExpiresAt <= now ||
+                               (continuation.Length == 0 && item.Revision != revision.Revision))
+                .OrderByDescending(item => item.ExpiresAt > now && item.Revision != revision.Revision)
+                .ThenBy(item => item.ExpiresAt)
+                .ThenBy(item => item.Token)
                 .Take(JobLimit).ToListAsync(cancellationToken);
-            db.WeeklySummaryContinuations.RemoveRange(expired);
+            db.WeeklySummaryContinuations.RemoveRange(stale);
             await db.SaveChangesAsync(cancellationToken);
 
             WeeklySummaryContinuation state;

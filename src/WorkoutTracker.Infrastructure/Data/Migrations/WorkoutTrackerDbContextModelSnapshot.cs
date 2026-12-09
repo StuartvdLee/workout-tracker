@@ -559,8 +559,16 @@ namespace WorkoutTracker.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("goal");
 
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
                     b.HasKey("Revision")
                         .HasName("pk_weekly_workout_goal_changes");
+
+                    b.HasIndex("OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_weekly_workout_goal_changes_operation_id");
 
                     b.HasIndex("ChangedAt", "Revision")
                         .HasDatabaseName("ix_weekly_workout_goal_changes_changed_at_revision");

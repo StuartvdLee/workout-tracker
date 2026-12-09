@@ -154,6 +154,72 @@ public class SidebarNavigationTests
         await page.CloseAsync();
     }
 
+    [Theory]
+    [InlineData(812)]
+    [InlineData(700)]
+    public async Task ShortLandscape_SidebarScrollsToWeeklyGoal(int width)
+    {
+        var page = await _playwright.Browser.NewPageAsync(new BrowserNewPageOptions
+        {
+            ViewportSize = new ViewportSize { Width = width, Height = 375 },
+        });
+        await page.GotoAsync(_webApp.BaseUrl);
+        if (width < 768)
+            await page.Locator(".topbar__toggle").ClickAsync();
+
+        var nav = page.Locator(".sidebar__nav");
+        var weeklyGoal = page.Locator(".sidebar__link[data-page='weekly-goal']");
+        await nav.HoverAsync();
+        await page.Mouse.WheelAsync(0, 600);
+        await page.WaitForFunctionAsync("document.querySelector('.sidebar__nav').scrollTop > 0", null,
+            new PageWaitForFunctionOptions { Timeout = 3000 });
+
+        var navBounds = await nav.BoundingBoxAsync();
+        var linkBounds = await weeklyGoal.BoundingBoxAsync();
+        Assert.NotNull(navBounds);
+        Assert.NotNull(linkBounds);
+        Assert.True(linkBounds.Y >= navBounds.Y && linkBounds.Y + linkBounds.Height <= navBounds.Y + navBounds.Height);
+        Assert.True(linkBounds.Y + linkBounds.Height <= 375);
+
+        await weeklyGoal.ClickAsync();
+        await Expect(page.Locator(".weekly-goal-page__title")).ToHaveTextAsync("Weekly goal");
+        Assert.EndsWith("/weekly-goal", page.Url);
+        if (width < 768)
+            await Expect(page.Locator(".topbar__toggle")).ToHaveAttributeAsync("aria-expanded", "false");
+
+        await page.CloseAsync();
+    }
+
+    [Theory]
+    [InlineData(812)]
+    [InlineData(700)]
+    public async Task ShortLandscape_KeyboardCanReachWeeklyGoal(int width)
+    {
+        var page = await _playwright.Browser.NewPageAsync(new BrowserNewPageOptions
+        {
+            ViewportSize = new ViewportSize { Width = width, Height = 375 },
+        });
+        await page.GotoAsync(_webApp.BaseUrl);
+        if (width < 768)
+            await page.Locator(".topbar__toggle").ClickAsync();
+
+        await page.Locator(".sidebar__link[data-page='home']").FocusAsync();
+        for (var i = 0; i < 6; i++)
+            await page.Keyboard.PressAsync("Tab");
+
+        var weeklyGoal = page.Locator(".sidebar__link[data-page='weekly-goal']");
+        await Expect(weeklyGoal).ToBeFocusedAsync();
+        var bounds = await weeklyGoal.BoundingBoxAsync();
+        Assert.NotNull(bounds);
+        Assert.True(bounds.Y >= 0 && bounds.Y + bounds.Height <= 375);
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(page.Locator(".weekly-goal-page__title")).ToHaveTextAsync("Weekly goal");
+        if (width < 768)
+            await Expect(page.Locator(".topbar__toggle")).ToHaveAttributeAsync("aria-expanded", "false");
+
+        await page.CloseAsync();
+    }
+
     [Fact]
     public async Task DeepLink_Exercises_ShowsCorrectContent()
     {

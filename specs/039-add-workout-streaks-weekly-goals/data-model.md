@@ -22,8 +22,11 @@ Append an immutable event for each accepted goal change; never overwrite a prior
 | Field | Type | Constraints |
 |---|---|---|
 | `Revision` | `long` | Unique, strictly increasing value allocated atomically with the change |
+| `OperationId` | `Guid` | Unique, stable identifier for one server-side PUT execution; persisted so an execution-strategy retry within that same PUT can detect that its original event already committed |
 | `ChangedAt` | UTC instant | Authoritative database time read after acquiring the revision lock; index `(ChangedAt, Revision)` for descending latest-event lookup |
 | `Goal` | `int` | Whole number from 1 through 2,147,483,647; API validation and database check constraint |
+
+Generate `OperationId` once per PUT, outside the database execution-strategy delegate, and retain it across delegate retries within that request. Under the revision lock, look up the operation before allocating a revision or appending an event. A matching committed event returns its original result; a unique index prevents the same operation from being recorded twice. A separate client request receives a new operation ID and is not deduplicated.
 
 Before any event the goal is three. The current week uses the latest committed change at the summary snapshot. A completed week uses the most recent event strictly before its local ending instant, breaking equal-time ties by `Revision`. The chosen goal applies to the whole week.
 
@@ -35,7 +38,7 @@ A singleton revision is incremented transactionally with each committed session 
 
 ### WeeklySummaryContinuation
 
-Short-lived server-side calculation state stores an opaque random token for the next step, time zone, snapshot time and local current-week identity, snapshot revision, descending `(CompletedAt, WorkoutSessionId)` cursor, current-week count, in-progress week's count, current streak, active historical run, longest run, and whether the current streak can still extend. It contains no session details. State expires after five minutes of inactivity, renewed on each pending batch; at most 20 active calculations are permitted for the dataset, and each request deletes at most 20 expired states. Atomically consume and replace the token on each pending batch; an already consumed token returns an explicit restart response and never double-counts. Delete the state after a completed batch.
+Short-lived server-side calculation state stores an opaque random token for the next step, time zone, snapshot time and local current-week identity, snapshot revision, descending `(CompletedAt, WorkoutSessionId)` cursor, current-week count, in-progress week's count, current streak, active historical run, longest run, and whether the current streak can still extend. It contains no session details. State expires after five minutes of inactivity, renewed on each pending batch; at most 20 active calculations are permitted for the dataset. On an initial GET, before checking that capacity, delete at most 20 expired or revision-invalid states, prioritizing nonexpired revision-invalid states over expired ones. On a continuation GET, cleanup is limited to expired states; validate and consume the submitted token independently so an extant revision-invalid token still receives the stale/restart response. Atomically consume and replace the token on each pending batch; an already consumed token returns an explicit restart response and never double-counts. Delete the state after a completed batch.
 
 Before each continuation batch, check the revision and current local-week identity under the revision lock, and read the batch under the same consistent transaction. Take the revision lock before any continuation-state lock, including capacity checks and cleanup; mutations take the same revision lock before modifying source data. If revision or local week changed, invalidate the state and require a fresh calculation. An expired or invalid token cannot be used to fabricate a result. Completion returns an exact result as of the final batch's consistent snapshot; subsequent weekly goal page entry starts a fresh calculation.
 
