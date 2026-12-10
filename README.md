@@ -70,6 +70,78 @@ dotnet test --project src/WorkoutTracker.E2ETests/WorkoutTracker.E2ETests.csproj
 
 On Linux, add `--with-deps` to the Playwright install command to install browser system dependencies.
 
+## Issue-driven Spec Kit factory
+
+The reviewable factory configuration is in `.github/workflows/issue-spec-factory.yml`
+and `.github/agents/spec-factory.agent.md`. It is **off by default**. Cloud
+Automations are unavailable for this public repository, so the factory uses
+GitHub Actions to assign issues to Copilot cloud agent instead.
+
+Once enabled, new issues **created by @StuartvdLee** are assigned to Copilot.
+Copilot creates an isolated working branch and draft PR from the default branch,
+runs **specify → plan → tasks → analyze**, separately fixes CRITICAL/HIGH artifact
+findings, and repeats analysis to verify the fixes. Planning cites previous spec
+plans and checks their decisions against current code. It stops before
+implementation, merging, or closing the issue. Generated context stays inside
+the new feature directory rather than changing shared agent instructions; a
+changed-path check gates the ready handoff.
+
+The PR contains the spec, plan, tasks, design outputs, numbered analysis reports,
+remediation history, and `review-summary.md`. `READY FOR SPEC REVIEW` requires zero
+remaining CRITICAL/HIGH findings. Unanswerable questions, stage failures, or
+findings remaining after three remediation passes produce `BLOCKED` instead.
+Copilot's normal end-of-session review request notifies you; enable GitHub
+web/email notifications for review requests. A dispatch failure mentions you in
+the source issue with the workflow-run link. Assignment success alone does not
+mean artifacts are ready.
+
+### Activation after reviewing this branch
+
+1. Enable Copilot cloud agent for this repository and your account. Merge the
+   factory configuration into the default branch only after reviewing it.
+2. Add the Actions secret `SPEC_FACTORY_TOKEN`: a user token authorized for this
+   repository, owned by the account with Copilot access. GitHub's documented
+   fine-grained token permissions for issue assignment are metadata read plus
+   **Actions, Contents, Issues, and Pull requests: read/write**. A classic PAT
+   requires `repo`. Prefer a repository-scoped, expiring fine-grained PAT. The
+   workflow's `GITHUB_TOKEN` and GitHub App installation tokens cannot launch
+   Copilot on your behalf. Never put the PAT in an issue, file, or agent prompt.
+3. Set the Actions variable `SPEC_FACTORY_FUSION_STANDARD_MODEL` to the **verified
+   API model ID for Copilot Fusion - Standard** available to your account. The
+   current public assignment documentation exposes `agent_assignment.model` but
+   does not document a Fusion Standard ID. No ID or mapping from `auto` has been
+   verified for this setup. Obtain the exact supported ID from GitHub before
+   activation; a UI display name is not necessarily an API ID. The dispatcher
+   sends this value explicitly and never retries with Auto or another model.
+   The factory keeps every stage in that session without separately modeled
+   subagents. Do not enable it if the requested model cannot be selected through
+   your account's assignment API.
+4. Set the Actions variable `SPEC_FACTORY_ENABLED` to `true`. Until this is set,
+   both automatic and manual dispatch are skipped. To disable, remove the
+   variable or set it to `false`.
+
+Use the **Issue Spec Factory** workflow's manual `issue_number` input for an
+existing open issue after activation. New-issue events are not replayed. Only
+@StuartvdLee may manually dispatch, and issues by other authors are ignored.
+Issues already assigned to Copilot are skipped, including workflow reruns, to
+avoid duplicate sessions. Inspect existing sessions before deliberately removing
+the assignment and manually retrying. No issue is dispatched, token created, or
+live factory enabled merely by preparing this branch.
+
+The assignment API is in public preview. Activation still requires a real
+end-to-end check: create an issue after enabling, confirm its session uses
+**Copilot Fusion - Standard**, and verify the artifact PR and review notification.
+This has not been exercised by the local dispatcher tests.
+
+Validate dispatcher behavior locally without credentials or network access:
+
+```bash
+node --test .github/scripts/issue-spec-factory.test.cjs
+```
+
+References: [Copilot issue assignment API](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/use-cloud-agent-via-the-api)
+and [Copilot Fusion](https://docs.github.com/en/copilot/concepts/models/copilot-fusion).
+
 ## Database Migrations
 
 The project uses [Entity Framework Core](https://learn.microsoft.com/ef/core/) with PostgreSQL for data persistence. Migrations are managed via the `dotnet ef` CLI tool.
